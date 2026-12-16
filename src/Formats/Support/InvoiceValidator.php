@@ -185,13 +185,13 @@ final class InvoiceValidator
         }
 
         $baseQuantity = $line->baseQuantity ?? 1.0;
-        if ($baseQuantity <= 0) {
-            $violations[] = "Line {$position} (BT-149): the price base quantity must be greater than zero";
+        if (! is_finite($baseQuantity) || $baseQuantity <= 0) {
+            $violations[] = "Line {$position} (BT-149): the price base quantity must be a finite number greater than zero";
 
             return;
         }
 
-        $expected = round((float) Decimal::quantity($line->quantity) * $line->netPrice / $baseQuantity, $decimals);
+        $expected = round((float) Decimal::quantity($line->quantity) * $line->netPrice / (float) Decimal::quantity($baseQuantity), $decimals);
         if (abs($expected - round($line->lineExtensionAmount, $decimals)) > self::tolerance($decimals)) {
             $violations[] = "Line {$position} (BT-131): net amount {$line->lineExtensionAmount} does not match quantity × price ÷ base quantity ({$expected})";
         }

@@ -238,3 +238,23 @@ it('emits the base quantity in UBL and CII', function () {
     expect(xmlValues((new UblGenerator)->generate($invoice)->contents, 'BaseQuantity'))->toBe(['100.00'])
         ->and(xmlValues((new CiiGenerator)->generate($invoice)->contents, 'BasisQuantity'))->toBe(['100.00']);
 });
+
+it('checks the line net amount against the base quantity as it will be emitted', function () {
+    $base = InvoiceFactory::standardInvoice();
+    $invoice = new CanonicalInvoice(
+        number: 'BASE-2',
+        issueDate: $base->issueDate,
+        currency: 'EUR',
+        seller: $base->seller,
+        buyer: $base->buyer,
+        lines: [new LineItem('1', 'Item', 1.0, 1000000.0, 3000000.0, 'S', 20.0, baseQuantity: 1 / 3)],
+        taxBreakdowns: [new TaxBreakdown('S', 20.0, 3000000.0, 600000.0)],
+        buyerReference: $base->buyerReference,
+    );
+
+    expect(implode(' ', (new InvoiceValidator)->violations($invoice)))->toContain('Line 1 (BT-131)');
+});
+
+it('refuses a base quantity that is not a finite number', function (float $baseQuantity) {
+    expect(implode(' ', (new InvoiceValidator)->violations(baseQuantityInvoice($baseQuantity))))->toContain('BT-149');
+})->with([NAN, INF]);

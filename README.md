@@ -128,9 +128,9 @@ cannot hold them:
 
 A quantity has no exact decimal form when it is prorated (a third of a month), so it is rounded
 rather than refused. Each line net amount (BT-131) is then checked against the quantity as it is
-emitted, times the price, divided by the price base quantity when there is one: a rounding that
-moves the line by more than the tolerance below is refused, never emitted. A base quantity of zero
-or less is refused.
+emitted, times the price, divided by the price base quantity as it is emitted when there is one: a
+rounding that moves the line by more than the tolerance below is refused, never emitted. A base
+quantity that is not a finite number greater than zero is refused.
 
 Floats built from exact decimals are accepted as those decimals: `0.1 + 0.2` renders as `0.30`.
 
