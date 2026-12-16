@@ -229,7 +229,7 @@ final class UblGenerator implements FormatGenerator
         $means = $b->child($root, 'cac:PaymentMeans');
         $b->child($means, 'cbc:PaymentMeansCode', $invoice->paymentMeansCode);
 
-        // A UBL 2.1 CreditNote has no root DueDate: BT-9 lives here (CEN UBL-CR-412).
+        // A UBL 2.1 CreditNote has no root DueDate: Peppol BIS 3.0 binds its BT-9 here.
         if ($invoice->dueDate !== null && $invoice->isCreditNote()) {
             $b->child($means, 'cbc:PaymentDueDate', $invoice->dueDate->format('Y-m-d'));
         }

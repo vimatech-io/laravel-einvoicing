@@ -216,3 +216,13 @@ it('keeps the due date of a credit note without payment means in its payment ter
 
     expect($xpath->evaluate('string(/cn:CreditNote/cac:PaymentTerms/cbc:Note)'))->toContain('2024-02-15');
 });
+
+it('states the due date of a credit note with payment means both as BT-9 and in its payment terms', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(creditNoteDue('30'))->contents);
+    $xpath = new DOMXPath($dom);
+    ublNamespaces($xpath);
+
+    expect($xpath->evaluate('string(/cn:CreditNote/cac:PaymentMeans/cbc:PaymentDueDate)'))->toBe('2024-02-15')
+        ->and($xpath->evaluate('string(/cn:CreditNote/cac:PaymentTerms/cbc:Note)'))->toBe('Payment due by 2024-02-15');
+});
