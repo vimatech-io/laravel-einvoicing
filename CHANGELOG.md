@@ -22,15 +22,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   breakdown, produced a document whose VAT did not match its lines. It now checks each VAT category
   and rate: every line must be covered by a breakdown of the same category and rate (`BR-S-01`,
   `BR-Z-01` and their equivalents for the other categories), each breakdown's taxable amount must
-  equal the sum of the line net amounts at its category and rate (`BR-S-08`, `BR-Z-08`, ...), and a
-  line in category `Z`, `E`, `AE`, `G`, `K` or `O` must carry a zero rate (`BR-Z-05`, ...).
+  equal the sum of the line net amounts at its category and rate exactly, to the smallest unit of
+  the currency (`BR-S-08`, `BR-Z-08`, ...), and a line in category `Z`, `E`, `AE`, `G`, `K` or `O`
+  must carry a zero rate (`BR-Z-05`, ...). The grand-total comparison, which allowed 0.02 of
+  difference and let a 0.01 gap through although the CII binding of `BR-S-08` refuses it, is
+  removed: the per-category check covers it.
   **This is stricter:** an invoice whose lines and breakdowns disagree, and which generated until
   now, raises `InvalidInvoice` naming the category, the rate and the amounts. Such a document was
   already wrong and is refused by the CEN validation artefacts.
 - The check of a standard-rated VAT breakdown's rate cited `BR-S-05`, a rule on invoice lines; it
   now names the business term, BT-119, and the missing exemption reason names its rule (`BR-E-10`,
-  `BR-AE-10`, ...). One cause now yields one violation: a breakdown declared at the wrong rate, or a
-  missing VAT breakdown, is no longer reported twice.
+  `BR-AE-10`, ...). A breakdown declared at the wrong rate, or a missing VAT breakdown, is no longer
+  reported twice. A defect can still break more than one rule: a wrong line net amount is reported
+  on the line (BT-131) and, when the breakdown holds the correct sum, on the breakdown (`BR-S-08`).
 - Quantities (BT-129) and price base quantities (BT-149) were rounded to four decimals while the
   line check used the unrounded value: a prorated quantity of 1/3 at 3000.00 passed validation as
   1000.00 and was emitted as `0.3333`, which a receiver computes as 999.90 (Peppol
@@ -42,8 +46,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   net amount of 10.00 was refused as not matching 1000.00. The price is now divided by the base
   quantity as it is emitted, as EN 16931 defines the line net amount. CII documents did not carry
   the base quantity at all, so a receiver read the price as per unit; it is now emitted as
-  `ram:BasisQuantity`. A base quantity that is not a finite number greater than zero is refused
-  (`PEPPOL-EN16931-R121`).
+  `ram:BasisQuantity`. A base quantity that is not greater than zero at the six decimals it is
+  emitted with is refused (`PEPPOL-EN16931-R121`): a value such as `0.0000004`, above zero but
+  emitted as `0.00`, used to raise `DivisionByZeroError` from `violations()` and both generators.
 - CII documents carried each party's contact email (BT-43, BT-58) as its electronic address
   (BT-34, BT-49), in `ram:URIUniversalCommunication` with the scheme `EM`, and never carried the
   `endpointId` and `endpointScheme` set on the `Party`. A receiver routing on the electronic address
@@ -72,6 +77,51 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   for it, like an undecodable body, which stops the batch. If your partner sends the id under
   another key, `receive()` now fails where it returned documents with an empty id: write a driver
   that reads that key.
+- Text holding a control character (other than tab, line feed and carriage return) or bytes that
+  are not valid UTF-8, in any field, produced a UBL or CII document that is not well-formed XML.
+  **Behaviour change:** such an invoice now raises `InvalidInvoice` naming the field (`note`,
+  `seller.name`, `lines[0].description`, ...). The text is refused, not stripped, so nothing you sent
+  is altered without notice.
+- A number that is not finite (`NAN`, `INF`) in a price, an amount, a rate or the paid amount passed
+  `violations()` with no finding and then failed inside the generator with an `EInvoicingException`
+  that named no field. It is now a violation naming the field, and the arithmetic checks, which
+  cannot be evaluated on it, are skipped.
+- A blank optional value (`''`, or only spaces) was treated as present: it was emitted as an empty
+  element (`PEPPOL-EN16931-R008`), and an empty `endpointId` counted as an electronic address in CII
+  (`BR-63`, `BR-CL-25`). A blank value is now absent everywhere: nothing is emitted for it, and
+  `Party::hasElectronicAddress()` and `Party::hasVatId()` return `false` for it. **Behaviour
+  change:** a blank value no longer satisfies a rule that requires one, so a Peppol invoice whose
+  only buyer reference is blank is refused (`PEPPOL-EN16931-R003`), as is a breakdown whose only
+  exemption reason is blank (`BR-E-10`, ...).
+- In UBL, an item carrying both identifiers emitted `cac:SellersItemIdentification` before
+  `cac:BuyersItemIdentification`, which the UBL 2.1 schema refuses. The buyer's identifier now comes
+  first.
+- CII documents dropped four values the model carries: the party's subdivision (BT-39, BT-54), its
+  trading name (BT-28, BT-45), the payee's BIC (BT-86) and the buyer's item identifier (BT-156).
+  They are now emitted as `ram:CountrySubDivisionName`, `ram:TradingBusinessName`,
+  `ram:PayeeSpecifiedCreditorFinancialInstitution/ram:BICID` and `ram:BuyerAssignedID`, checked
+  against the D16B schema and the CEN artefacts.
+- The arithmetic checks compared floats against a tolerance of 0.02, so the result at the boundary
+  depended on binary representation: a VAT amount 0.02 away was refused while a line net amount
+  0.02 away was accepted. Both now compare in the currency's smallest units: two units of
+  difference are accepted, three are refused.
+- Several EN 16931 rules were not checked, so the invoice was generated and then refused by the CEN
+  artefacts. **Behaviour change:** each now raises `InvalidInvoice` before anything is rendered:
+  - reverse charge (`AE`) without the seller VAT identifier, or without the buyer VAT identifier and
+    legal registration identifier (`BR-AE-02`);
+  - a VAT identifier on an invoice not subject to VAT (`BR-O-02`), and category `O` combined with any
+    other category (`BR-O-11`, `BR-O-12`), reported once;
+  - a negative item net price (`BR-27`): carry the sign on the quantity instead;
+  - a negative paid amount (BT-113), which was left out of the document while still deducted from
+    the amount due, so the document failed `BR-CO-16`;
+  - a VAT category code outside the ones EN 16931 accepts (`BR-CL-17`, `BR-CL-18`). Split payment
+    (`B`) is one of them and stays accepted.
+
+  The seller VAT identifier check for standard-rated VAT (`BR-S-02`) now looks at the lines, as the
+  rule does, rather than at the breakdowns, and is reported once.
+- A partner answering a success status with a body that is not a JSON document (empty, an HTML page
+  from a proxy) was recorded as `Submitted` with no message id, so the invoice could never be
+  polled or told apart. The HTTP drivers now raise `UnreadableResponse`; see Added.
 - An invalid `default_format` (`CII` in upper case, a typo, an empty `EINVOICING_FORMAT`) was
   replaced by UBL without notice, and a routing entry or a `fallback` that was not a string (an
   array, a number, a boolean) was dropped, so invoices for that country silently went to the
@@ -84,6 +134,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Vimatech\EInvoicing\Exceptions\RequestRefused`, extending `NetworkException`, carrying the
   `network`, the HTTP `status`, the partner's `reason` and its decoded `payload`. Code catching
   `NetworkException` keeps catching it.
+- `Vimatech\EInvoicing\Exceptions\UnreadableResponse`, extending `NetworkException`, carrying the
+  `network`, the HTTP `status` and the raw `body`. The partner may have accepted the request, so
+  check with it before sending again.
 - `AbstractHttpDriver::reason()`, which reads the refusal reason from a partner payload; override it
   in a driver whose partner uses another key.
 
