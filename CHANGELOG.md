@@ -13,6 +13,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `cbc:Percent` in UBL and `ram:RateApplicablePercent` in CII. EN 16931 rule `BR-O-05` forbids the
   element itself, so every such document failed the CEN validation artefacts. The line rate is now
   omitted for category `O`; the VAT breakdown (BT-119) is unchanged.
+- The validator compared lines and VAT breakdowns only through their grand totals (`BR-CO-10`), so
+  a line at 20 % declared under a breakdown at 10 %, or a zero-rated line under a standard-rated
+  breakdown, produced a document whose VAT did not match its lines. It now checks each VAT category
+  and rate: every line must be covered by a breakdown of the same category and rate (`BR-S-01`,
+  `BR-Z-01` and their equivalents for the other categories), each breakdown's taxable amount must
+  equal the sum of the line net amounts at its category and rate (`BR-S-08`, `BR-Z-08`, ...), and a
+  line in category `Z`, `E`, `AE`, `G`, `K` or `O` must carry a zero rate (`BR-Z-05`, ...).
+  **This is stricter:** an invoice whose lines and breakdowns disagree, and which generated until
+  now, raises `InvalidInvoice` naming the category, the rate and the amounts. Such a document was
+  already wrong and is refused by the CEN validation artefacts.
 
 ### Changed
 

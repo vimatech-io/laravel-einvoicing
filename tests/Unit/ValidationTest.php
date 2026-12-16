@@ -166,3 +166,64 @@ it('accepts a preceding invoice reference without an issue date', function () {
 it('does not require a preceding invoice reference on a credit note', function () {
     InvoiceValidator::assert(InvoiceFactory::creditNote());
 })->throwsNoExceptions();
+
+it('rejects a line whose VAT rate has no breakdown at that rate (BR-S-08)', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [new LineItem('1', 'Item', 1.0, 100.0, 100.0, 'S', 20.0)],
+        'taxBreakdowns' => [new TaxBreakdown('S', 10.0, 100.0, 10.0)],
+    ]));
+
+    expect(implode(' ', $violations))->toContain('BR-S-08')
+        ->and(implode(' ', $violations))->toContain('S at 20%');
+});
+
+it('rejects a line whose VAT category has no breakdown at all (BR-Z-01)', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [new LineItem('1', 'Item', 1.0, 100.0, 100.0, 'Z', 0.0)],
+        'taxBreakdowns' => [new TaxBreakdown('S', 20.0, 100.0, 20.0)],
+    ]));
+
+    expect(implode(' ', $violations))->toContain('BR-Z-01')
+        ->and(implode(' ', $violations))->toContain('BR-S-08');
+});
+
+it('rejects breakdowns whose taxable amounts are swapped between rates', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [
+            new LineItem('1', 'Book', 1.0, 100.0, 100.0, 'S', 5.5),
+            new LineItem('2', 'Laptop', 1.0, 200.0, 200.0, 'S', 20.0),
+        ],
+        'taxBreakdowns' => [
+            new TaxBreakdown('S', 5.5, 200.0, 11.0),
+            new TaxBreakdown('S', 20.0, 100.0, 20.0),
+        ],
+    ]));
+
+    expect(array_values(array_filter($violations, fn (string $v) => str_contains($v, 'BR-S-08'))))->toHaveCount(2);
+});
+
+it('rejects a non-zero rate on a line of a zero-rated category (BR-Z-05)', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [new LineItem('1', 'Item', 1.0, 100.0, 100.0, 'Z', 5.0)],
+        'taxBreakdowns' => [new TaxBreakdown('Z', 0.0, 100.0, 0.0)],
+    ]));
+
+    expect(implode(' ', $violations))->toContain('BR-Z-05');
+});
+
+it('accepts lines at several rates each matched by its breakdown', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [
+            new LineItem('1', 'Book', 1.0, 100.0, 100.0, 'S', 5.5),
+            new LineItem('2', 'Laptop', 1.0, 200.0, 200.0, 'S', 20.0),
+            new LineItem('3', 'Export', 1.0, 50.0, 50.0, 'Z', 0.0),
+        ],
+        'taxBreakdowns' => [
+            new TaxBreakdown('S', 20.0, 200.0, 40.0),
+            new TaxBreakdown('S', 5.5, 100.0, 5.5),
+            new TaxBreakdown('Z', 0.0, 50.0, 0.0),
+        ],
+    ]));
+
+    expect($violations)->toBe([]);
+});
