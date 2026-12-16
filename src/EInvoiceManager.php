@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vimatech\EInvoicing;
 
+use DateTimeImmutable;
 use Illuminate\Contracts\Events\Dispatcher;
 use Vimatech\EInvoicing\Contracts\EInvoiceNetwork;
 use Vimatech\EInvoicing\Contracts\FormatGenerator;
@@ -19,6 +20,7 @@ use Vimatech\EInvoicing\Events\EInvoiceGenerated;
 use Vimatech\EInvoicing\Events\EInvoiceReceived;
 use Vimatech\EInvoicing\Events\EInvoiceRejected;
 use Vimatech\EInvoicing\Exceptions\EInvoicingException;
+use Vimatech\EInvoicing\Exceptions\RequestRefused;
 use Vimatech\EInvoicing\Formats\CiiGenerator;
 use Vimatech\EInvoicing\Formats\FacturXGenerator;
 use Vimatech\EInvoicing\Formats\UblGenerator;
@@ -96,7 +98,11 @@ final class EInvoiceManager
      * queued submission, or a status the partner vocabulary does not cover)
      * dispatches EInvoiceDispatched alone: poll fetchStatus() for the outcome.
      *
+     * A partner refusing the request (RequestRefused) is announced like a rejected status, then
+     * rethrown.
+     *
      * @throws EInvoicingException when the document belongs to another invoice
+     * @throws RequestRefused
      */
     public function transmit(
         GeneratedDocument $document,
@@ -115,8 +121,27 @@ final class EInvoiceManager
             ? $this->networks->network($networkKey)
             : $this->router->route($invoice);
 
-        $result = $network->send($document, $invoice);
+        try {
+            $result = $network->send($document, $invoice);
+        } catch (RequestRefused $e) {
+            $this->announce($invoice, $document, new DispatchResult(
+                status: LifecycleStatus::Rejected,
+                network: $e->network,
+                reason: $e->reason,
+                occurredAt: new DateTimeImmutable,
+                raw: $e->payload,
+            ));
 
+            throw $e;
+        }
+
+        $this->announce($invoice, $document, $result);
+
+        return $result;
+    }
+
+    private function announce(CanonicalInvoice $invoice, GeneratedDocument $document, DispatchResult $result): void
+    {
         $this->events->dispatch(new EInvoiceDispatched($invoice, $document, $result));
 
         match ($result->status) {
@@ -124,8 +149,6 @@ final class EInvoiceManager
             LifecycleStatus::Rejected, LifecycleStatus::Failed => $this->events->dispatch(new EInvoiceRejected($result, $invoice)),
             default => null,
         };
-
-        return $result;
     }
 
     /**

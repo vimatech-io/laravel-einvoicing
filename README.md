@@ -275,10 +275,36 @@ contents that are not a document of that format carrying that invoice number. `t
 with the `CanonicalInvoice`, refuses a document issued for another invoice number, and fires the
 same events as `send()`; `EInvoiceGenerated` is not fired, since nothing is generated.
 
-`send()` and `transmit()` always fire `EInvoiceDispatched`. `EInvoiceDelivered` fires only for `Delivered` and
+`send()` and `transmit()` fire `EInvoiceDispatched` whenever the network answers. `EInvoiceDelivered` fires only for `Delivered` and
 `Accepted`, `EInvoiceRejected` only for `Rejected` and `Failed`. A queued submission, a document
 still in transit, or a status your `status_map` does not cover fires neither: poll `fetchStatus()`
 rather than treating the absence of a delivery as a refusal.
+
+#### Refusals and transport failures
+
+When the partner answers HTTP 400 or 422, the HTTP drivers throw
+`Vimatech\EInvoicing\Exceptions\RequestRefused`: the partner read the request and refused it, and
+sending it again unchanged is refused again. It carries `network`, `status` (the HTTP code),
+`reason` (the partner's `reason`, or `motif` for `fr_pdp`) and `payload` (the decoded body).
+`send()` and `transmit()` first fire `EInvoiceDispatched` and `EInvoiceRejected` with a `Rejected`
+result carrying that reason, then rethrow it.
+
+Any other failure (no answer, a timeout, HTTP 401, 403, 404, 408, 429 or 5xx) is a plain
+`NetworkException` and fires neither `EInvoiceDispatched` nor `EInvoiceRejected`. `RequestRefused` extends `NetworkException`, so a
+`catch (NetworkException $e)` still catches both; catch `RequestRefused` first to stop retrying a
+refused invoice:
+
+```php
+use Vimatech\EInvoicing\Exceptions\{NetworkException, RequestRefused};
+
+try {
+    EInvoice::send($invoice);
+} catch (RequestRefused $e) {
+    // fix the invoice: $e->reason
+} catch (NetworkException $e) {
+    // retry later
+}
+```
 
 ### 4. Receive inbound documents
 

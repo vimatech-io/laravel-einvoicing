@@ -46,7 +46,7 @@ final class PeppolDriver extends AbstractHttpDriver
             network: $this->key,
             messageId: $this->stringOrNull($payload['id'] ?? $payload['messageId'] ?? null),
             transmissionId: $this->stringOrNull($payload['transmissionId'] ?? null),
-            reason: $this->stringOrNull($payload['reason'] ?? null),
+            reason: $this->reason($payload),
             occurredAt: new DateTimeImmutable,
             raw: $payload,
         );
@@ -64,7 +64,7 @@ final class PeppolDriver extends AbstractHttpDriver
             network: $this->key,
             messageId: $messageId,
             transmissionId: $this->stringOrNull($payload['transmissionId'] ?? null),
-            reason: $this->stringOrNull($payload['reason'] ?? null),
+            reason: $this->reason($payload),
             occurredAt: new DateTimeImmutable,
             raw: $payload,
         );

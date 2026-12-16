@@ -8,6 +8,7 @@ use Closure;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Throwable;
 use Vimatech\EInvoicing\Contracts\EInvoiceNetwork;
@@ -17,6 +18,7 @@ use Vimatech\EInvoicing\Enums\LifecycleStatus;
 use Vimatech\EInvoicing\Exceptions\EInvoicingException;
 use Vimatech\EInvoicing\Exceptions\InvalidDriverConfig;
 use Vimatech\EInvoicing\Exceptions\NetworkException;
+use Vimatech\EInvoicing\Exceptions\RequestRefused;
 use Vimatech\EInvoicing\Exceptions\UnrecognisedInboundDocument;
 use Vimatech\EInvoicing\Formats\CiiGenerator;
 use Vimatech\EInvoicing\Formats\Support\Xml;
@@ -104,6 +106,7 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
      *
      * @param  Closure(): Response  $exchange
      *
+     * @throws RequestRefused
      * @throws NetworkException
      */
     protected function exchange(Closure $exchange): Response
@@ -112,9 +115,27 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
             return $exchange()->throw();
         } catch (EInvoicingException $e) {
             throw $e;
+        } catch (RequestException $e) {
+            $status = $e->response->status();
+
+            if ($status === 400 || $status === 422) {
+                $payload = $this->payload($e->response);
+
+                throw new RequestRefused($this->key, $status, $this->reason($payload), $payload, $e);
+            }
+
+            throw NetworkException::transport($this->key, $e->getMessage(), $e);
         } catch (Throwable $e) {
             throw NetworkException::transport($this->key, $e->getMessage(), $e);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    protected function reason(array $payload): ?string
+    {
+        return $this->stringOrNull($payload['reason'] ?? null);
     }
 
     /**

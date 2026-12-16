@@ -44,7 +44,7 @@ final class FrPdpDriver extends AbstractHttpDriver
             status: $providerStatus === null ? LifecycleStatus::Submitted : $this->mapStatus($providerStatus),
             network: $this->key,
             messageId: $this->stringOrNull($payload['id'] ?? $payload['invoiceId'] ?? null),
-            reason: $this->stringOrNull($payload['reason'] ?? $payload['motif'] ?? null),
+            reason: $this->reason($payload),
             occurredAt: new DateTimeImmutable,
             raw: $payload,
         );
@@ -61,7 +61,7 @@ final class FrPdpDriver extends AbstractHttpDriver
             status: $this->mapStatus($this->stringOrNull($payload['status'] ?? $payload['statut'] ?? null)),
             network: $this->key,
             messageId: $messageId,
-            reason: $this->stringOrNull($payload['reason'] ?? $payload['motif'] ?? null),
+            reason: $this->reason($payload),
             occurredAt: new DateTimeImmutable,
             raw: $payload,
         );
@@ -99,6 +99,11 @@ final class FrPdpDriver extends AbstractHttpDriver
             canFetchStatus: true,
             canReceive: true,
         );
+    }
+
+    protected function reason(array $payload): ?string
+    {
+        return $this->stringOrNull($payload['reason'] ?? $payload['motif'] ?? null);
     }
 
     /**

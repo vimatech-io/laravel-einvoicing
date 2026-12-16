@@ -48,9 +48,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   exist without a payment means code (BT-81), a credit note with a due date and no
   `paymentMeansCode` still has no BT-9; its due date is now written in `cac:PaymentTerms/cbc:Note`,
   as for an invoice, instead of disappearing. Set `paymentMeansCode` to carry BT-9 itself.
+- A partner refusing a document with HTTP 400 or 422 surfaced as the same `NetworkException` as a
+  timeout, with the partner's answer flattened into the message, and `EInvoiceRejected` never fired
+  for it: a consumer retrying on `NetworkException` resent a refused invoice indefinitely, and a
+  listener on `EInvoiceRejected` never heard of the refusal. The HTTP drivers now throw
+  `RequestRefused` for these answers, and `send()` and `transmit()` fire `EInvoiceDispatched` and
+  `EInvoiceRejected` with a `Rejected` result before rethrowing it. Every other failure is
+  unchanged.
+
+### Added
+
+- `Vimatech\EInvoicing\Exceptions\RequestRefused`, extending `NetworkException`, carrying the
+  `network`, the HTTP `status`, the partner's `reason` and its decoded `payload`. Code catching
+  `NetworkException` keeps catching it.
+- `AbstractHttpDriver::reason()`, which reads the refusal reason from a partner payload; override it
+  in a driver whose partner uses another key.
 
 ### Changed
 
+- `NetworkException` is no longer `final`, so that `RequestRefused` can extend it.
 - `composer.json`: the package `homepage` now points to `https://vimatech.io/open-source/`, and the author entry carries a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.
 
 ## [2.4.0] - 2026-10-05
