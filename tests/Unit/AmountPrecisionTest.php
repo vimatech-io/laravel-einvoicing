@@ -256,5 +256,23 @@ it('checks the line net amount against the base quantity as it will be emitted',
 });
 
 it('refuses a base quantity that is not a finite number', function (float $baseQuantity) {
-    expect(implode(' ', (new InvoiceValidator)->violations(baseQuantityInvoice($baseQuantity))))->toContain('BT-149');
+    expect(implode(' ', (new InvoiceValidator)->violations(baseQuantityInvoice($baseQuantity))))->toContain('lines[0].baseQuantity: ');
 })->with([NAN, INF]);
+
+it('refuses a base quantity above zero that is emitted as zero', function (float $baseQuantity) {
+    $invoice = baseQuantityInvoice($baseQuantity);
+
+    expect(implode(' ', (new InvoiceValidator)->violations($invoice)))->toContain('BT-149')
+        ->and(fn () => (new UblGenerator)->generate($invoice))->toThrow(InvalidInvoice::class, 'BT-149')
+        ->and(fn () => (new CiiGenerator)->generate($invoice))->toThrow(InvalidInvoice::class, 'BT-149');
+})->with([1e-7, 4e-7]);
+
+it('accepts a line net amount up to two minor units from quantity × price (PEPPOL-EN16931-R120)', function () {
+    expect((new InvoiceValidator)->violations(precisionInvoice([[5.0, 200.0, 1000.02]], 21.0, 210.0)))->toBe([])
+        ->and(implode(' ', (new InvoiceValidator)->violations(precisionInvoice([[5.0, 200.0, 1000.03]], 21.0, 210.01))))->toContain('BT-131');
+});
+
+it('accepts a VAT amount up to two minor units from taxable × rate (BR-CO-17)', function () {
+    expect((new InvoiceValidator)->violations(precisionInvoice([[5.0, 200.0, 1000.0]], 21.0, 210.02)))->toBe([])
+        ->and(implode(' ', (new InvoiceValidator)->violations(precisionInvoice([[5.0, 200.0, 1000.0]], 21.0, 210.03))))->toContain('BR-CO-17');
+});

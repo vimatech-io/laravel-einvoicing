@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Vimatech\EInvoicing\Formats\Support;
 
 /**
- * @internal The EN 16931 VAT category codes (UNCL5305 subset) and the rules each one carries.
+ * @internal The VAT category codes EN 16931 accepts (BR-CL-17, BR-CL-18) and the rules each one carries.
  */
 enum VatCategory: string
 {
@@ -18,23 +18,31 @@ enum VatCategory: string
     case NotSubjectToVat = 'O';
     case Igic = 'L';
     case Ipsi = 'M';
+    case SplitPayment = 'B';
 
     public static function lineCarriesRate(string $code): bool
     {
         return self::tryFrom($code) !== self::NotSubjectToVat;
     }
 
-    /** The infix of this category's EN 16931 rules: BR-IC-05 governs category K. */
+    /** The infix of this category's EN 16931 rules: BR-IC-05 governs category K. Split payment has no such rule set. */
     public function rule(string $number): string
     {
         $infix = match ($this) {
             self::IntraCommunitySupply => 'IC',
             self::Igic => 'IG',
             self::Ipsi => 'IP',
+            self::SplitPayment => null,
             default => $this->value,
         };
 
-        return "BR-{$infix}-{$number}";
+        return $infix === null ? 'BG-23' : "BR-{$infix}-{$number}";
+    }
+
+    /** @return list<string> */
+    public static function codes(): array
+    {
+        return array_map(static fn (self $category): string => $category->value, self::cases());
     }
 
     public function requiresPositiveRate(): bool
