@@ -135,3 +135,23 @@ it('refuses a read whose body is not JSON without advising a resend', function (
         }
     }
 });
+
+it('still throws the refusal when a listener of its announcement fails', function () {
+    config()->set('einvoicing.networks.peppol.base_url', 'https://ap.example.test');
+    config()->set('einvoicing.networks.peppol.token', 't');
+    Http::fake(['*' => Http::response(['status' => 'rejected', 'reason' => 'BR-CO-10'], 422)]);
+    Event::listen(EInvoiceRejected::class, fn () => throw new RuntimeException('listener failed'));
+
+    try {
+        EInvoice::send(InvoiceFactory::standardInvoice(), networkKey: 'peppol');
+        throw new LogicException('send() did not throw.');
+    } catch (RequestRefused $e) {
+        $chain = [];
+        for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+            $chain[] = $cause->getMessage();
+        }
+
+        expect($e->reason)->toBe('BR-CO-10')
+            ->and($chain)->toContain('listener failed');
+    }
+});

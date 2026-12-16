@@ -124,15 +124,18 @@ final class EInvoiceManager
         try {
             $result = $network->send($document, $invoice);
         } catch (RequestRefused $e) {
-            $this->announce($invoice, $document, new DispatchResult(
-                status: LifecycleStatus::Rejected,
-                network: $e->network,
-                reason: $e->reason,
-                occurredAt: new DateTimeImmutable,
-                raw: $e->payload,
-            ));
-
-            throw $e;
+            // A failing listener must not hide the refusal: PHP chains its exception onto it.
+            try {
+                $this->announce($invoice, $document, new DispatchResult(
+                    status: LifecycleStatus::Rejected,
+                    network: $e->network,
+                    reason: $e->reason,
+                    occurredAt: new DateTimeImmutable,
+                    raw: $e->payload,
+                ));
+            } finally {
+                throw $e;
+            }
         }
 
         $this->announce($invoice, $document, $result);
