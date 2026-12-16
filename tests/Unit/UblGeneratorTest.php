@@ -188,3 +188,31 @@ it('omits the line VAT rate of an item not subject to VAT (BR-O-05)', function (
     expect($xpath->evaluate('count(//cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:Percent)'))->toBe(0.0)
         ->and($xpath->evaluate('string(//cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID)'))->toBe('O');
 });
+
+function creditNoteDue(?string $paymentMeansCode): CanonicalInvoice
+{
+    return new CanonicalInvoice(...array_merge(get_object_vars(InvoiceFactory::creditNote()), [
+        'dueDate' => new DateTimeImmutable('2024-02-15'),
+        'paymentMeansCode' => $paymentMeansCode,
+    ]));
+}
+
+it('carries the due date of a credit note in its payment means (BT-9)', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(creditNoteDue('30'))->contents);
+    $xpath = new DOMXPath($dom);
+    ublNamespaces($xpath);
+
+    expect($xpath->evaluate('string(/cn:CreditNote/cac:PaymentMeans/cbc:PaymentDueDate)'))->toBe('2024-02-15')
+        ->and($xpath->evaluate('count(/cn:CreditNote/cac:PaymentMeans/cbc:PaymentDueDate/preceding-sibling::cbc:PaymentMeansCode)'))->toBe(1.0)
+        ->and($xpath->evaluate('count(/cn:CreditNote/cbc:DueDate)'))->toBe(0.0);
+});
+
+it('keeps the due date of a credit note without payment means in its payment terms', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(creditNoteDue(null))->contents);
+    $xpath = new DOMXPath($dom);
+    ublNamespaces($xpath);
+
+    expect($xpath->evaluate('string(/cn:CreditNote/cac:PaymentTerms/cbc:Note)'))->toContain('2024-02-15');
+});

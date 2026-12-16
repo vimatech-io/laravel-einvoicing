@@ -42,6 +42,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   contact name, telephone and email are emitted in `ram:DefinedTradeContact`, as UBL already did.
   A party without an endpoint now has no electronic address in CII; if you relied on the email
   being used as one, set `endpointId` to the address and `endpointScheme` to `EM`.
+- A UBL credit note dropped its due date (BT-9) without notice. UBL 2.1 has no `cbc:DueDate` on a
+  `CreditNote`, and the binding (CEN `UBL-CR-412`) places BT-9 in
+  `cac:PaymentMeans/cbc:PaymentDueDate`, where it is now emitted. Because `cac:PaymentMeans` cannot
+  exist without a payment means code (BT-81), a credit note with a due date and no
+  `paymentMeansCode` still has no BT-9; its due date is now written in `cac:PaymentTerms/cbc:Note`,
+  as for an invoice, instead of disappearing. Set `paymentMeansCode` to carry BT-9 itself.
 
 ### Changed
 
