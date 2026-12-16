@@ -27,6 +27,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **This is stricter:** an invoice whose lines and breakdowns disagree, and which generated until
   now, raises `InvalidInvoice` naming the category, the rate and the amounts. Such a document was
   already wrong and is refused by the CEN validation artefacts.
+- The check of a standard-rated VAT breakdown's rate cited `BR-S-05`, a rule on invoice lines; it
+  now names the business term, BT-119, and the missing exemption reason names its rule (`BR-E-10`,
+  `BR-AE-10`, ...). One cause now yields one violation: a breakdown declared at the wrong rate, or a
+  missing VAT breakdown, is no longer reported twice.
 - Quantities (BT-129) and price base quantities (BT-149) were rounded to four decimals while the
   line check used the unrounded value: a prorated quantity of 1/3 at 3000.00 passed validation as
   1000.00 and was emitted as `0.3333`, which a receiver computes as 999.90 (Peppol

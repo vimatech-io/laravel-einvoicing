@@ -15,6 +15,7 @@ use Vimatech\EInvoicing\Enums\Format;
 use Vimatech\EInvoicing\Formats\Support\Decimal;
 use Vimatech\EInvoicing\Formats\Support\DomBuilder;
 use Vimatech\EInvoicing\Formats\Support\InvoiceValidator;
+use Vimatech\EInvoicing\Formats\Support\VatCategory;
 
 /**
  * Native generator for UN/CEFACT Cross Industry Invoice (CII), EN 16931
@@ -136,7 +137,7 @@ final class CiiGenerator implements FormatGenerator
         $tax = $b->child($settlement, 'ram:ApplicableTradeTax');
         $b->child($tax, 'ram:TypeCode', self::VAT_TYPE);
         $b->child($tax, 'ram:CategoryCode', $line->taxCategory);
-        if ($line->carriesVatRate()) {
+        if (VatCategory::lineCarriesRate($line->taxCategory)) {
             $b->child($tax, 'ram:RateApplicablePercent', Decimal::percent($line->taxPercent, "{$label} (BT-152)"));
         }
 

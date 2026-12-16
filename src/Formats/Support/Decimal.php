@@ -16,7 +16,7 @@ final class Decimal
     /** BR-DEC-*: every amount carries at most two fraction digits. */
     private const AMOUNT_DECIMALS = 2;
 
-    private const PERCENT_DECIMALS = 4;
+    public const PERCENT_DECIMALS = 4;
 
     private const UNIT_PRICE_DECIMALS = 6;
 

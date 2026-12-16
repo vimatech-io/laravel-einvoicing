@@ -227,3 +227,57 @@ it('accepts lines at several rates each matched by its breakdown', function () {
 
     expect($violations)->toBe([]);
 });
+
+function violationsMatching(array $violations, string $needle): array
+{
+    return array_values(array_filter($violations, fn (string $v) => str_contains($v, $needle)));
+}
+
+it('reports a breakdown declared at the wrong rate once', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [new LineItem('1', 'Item', 1.0, 100.0, 100.0, 'S', 20.0)],
+        'taxBreakdowns' => [new TaxBreakdown('S', 10.0, 100.0, 10.0)],
+    ]));
+
+    expect(violationsMatching($violations, 'BR-S-08'))->toHaveCount(1);
+});
+
+it('reports a missing VAT breakdown once, as BG-23', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith(['taxBreakdowns' => []]));
+
+    expect(violationsMatching($violations, 'BG-23'))->toHaveCount(1)
+        ->and(violationsMatching($violations, 'BR-S-01'))->toBe([]);
+});
+
+it('reports a non-zero rate on a zero-rated line once', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [new LineItem('1', 'Item', 1.0, 100.0, 100.0, 'Z', 5.0)],
+        'taxBreakdowns' => [new TaxBreakdown('Z', 0.0, 100.0, 0.0)],
+    ]));
+
+    expect($violations)->toHaveCount(1)
+        ->and($violations[0])->toContain('BR-Z-05');
+});
+
+it('says a line not subject to VAT carries no rate rather than a zero one (BR-O-05)', function () {
+    $base = InvoiceFactory::outOfScopeInvoice();
+    $invoice = new CanonicalInvoice(...array_merge(get_object_vars($base), [
+        'lines' => [new LineItem('1', 'Disbursement', 1.0, 100.0, 100.0, 'O', 5.0)],
+    ]));
+
+    $violations = violationsMatching((new InvoiceValidator)->violations($invoice), 'BR-O-05');
+
+    expect($violations)->toHaveCount(1)
+        ->and($violations[0])->toContain('carries no VAT rate')
+        ->and($violations[0])->not->toContain('requires a zero VAT rate');
+});
+
+it('does not cite a line rule for the rate of a VAT breakdown', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [new LineItem('1', 'Item', 1.0, 100.0, 100.0, 'S', 0.0)],
+        'taxBreakdowns' => [new TaxBreakdown('S', 0.0, 100.0, 0.0)],
+    ]));
+
+    expect(violationsMatching($violations, 'BR-S-05'))->toBe([])
+        ->and(violationsMatching($violations, '(BT-119)'))->toHaveCount(1);
+});

@@ -16,6 +16,7 @@ use Vimatech\EInvoicing\Enums\ValidationProfile;
 use Vimatech\EInvoicing\Formats\Support\Decimal;
 use Vimatech\EInvoicing\Formats\Support\DomBuilder;
 use Vimatech\EInvoicing\Formats\Support\InvoiceValidator;
+use Vimatech\EInvoicing\Formats\Support\VatCategory;
 
 /**
  * Native generator for the Peppol BIS Billing 3.0 profile (OASIS UBL 2.1),
@@ -348,7 +349,7 @@ final class UblGenerator implements FormatGenerator
 
         $taxCategory = $b->child($item, 'cac:ClassifiedTaxCategory');
         $b->child($taxCategory, 'cbc:ID', $line->taxCategory);
-        if ($line->carriesVatRate()) {
+        if (VatCategory::lineCarriesRate($line->taxCategory)) {
             $b->child($taxCategory, 'cbc:Percent', Decimal::percent($line->taxPercent, "{$label} (BT-152)"));
         }
         $scheme = $b->child($taxCategory, 'cac:TaxScheme');
