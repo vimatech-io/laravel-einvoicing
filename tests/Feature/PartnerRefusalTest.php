@@ -44,7 +44,7 @@ it('raises a refusal, still a NetworkException, when the partner answers 400 or 
         ->and($e->getMessage())->toContain('BR-CO-10');
 })->with([400, 422]);
 
-it('keeps a server error, a timeout or a rate limit a transport failure', function (int $status) {
+it('treats any status other than 400 and 422 as a transport failure', function (int $status) {
     expect(sendThroughPeppolAnswering($status, ['error' => 'busy']))
         ->toBeInstanceOf(NetworkException::class)
         ->not->toBeInstanceOf(RequestRefused::class);

@@ -275,7 +275,7 @@ contents that are not a document of that format carrying that invoice number. `t
 with the `CanonicalInvoice`, refuses a document issued for another invoice number, and fires the
 same events as `send()`; `EInvoiceGenerated` is not fired, since nothing is generated.
 
-`send()` and `transmit()` fire `EInvoiceDispatched` whenever the network answers. `EInvoiceDelivered` fires only for `Delivered` and
+`send()` and `transmit()` fire `EInvoiceDispatched` whenever the network returns a status or refuses the request. `EInvoiceDelivered` fires only for `Delivered` and
 `Accepted`, `EInvoiceRejected` only for `Rejected` and `Failed`. A queued submission, a document
 still in transit, or a status your `status_map` does not cover fires neither: poll `fetchStatus()`
 rather than treating the absence of a delivery as a refusal.
