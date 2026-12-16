@@ -19,6 +19,7 @@ use Vimatech\EInvoicing\Exceptions\EInvoicingException;
 use Vimatech\EInvoicing\Exceptions\InvalidDriverConfig;
 use Vimatech\EInvoicing\Exceptions\NetworkException;
 use Vimatech\EInvoicing\Exceptions\RequestRefused;
+use Vimatech\EInvoicing\Exceptions\UnreadableResponse;
 use Vimatech\EInvoicing\Exceptions\UnrecognisedInboundDocument;
 use Vimatech\EInvoicing\Formats\CiiGenerator;
 use Vimatech\EInvoicing\Formats\Support\Xml;
@@ -107,9 +108,27 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
      * @param  Closure(): Response  $exchange
      *
      * @throws RequestRefused
+     * @throws UnreadableResponse
      * @throws NetworkException
      */
     protected function exchange(Closure $exchange): Response
+    {
+        $response = $this->answer($exchange);
+
+        if (! is_array($response->json())) {
+            throw new UnreadableResponse($this->key, $response->status(), $response->body());
+        }
+
+        return $response;
+    }
+
+    /**
+     * @param  Closure(): Response  $exchange
+     *
+     * @throws RequestRefused
+     * @throws NetworkException
+     */
+    private function answer(Closure $exchange): Response
     {
         try {
             return $exchange()->throw();

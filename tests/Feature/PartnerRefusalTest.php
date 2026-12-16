@@ -11,13 +11,14 @@ use Vimatech\EInvoicing\Events\EInvoiceDispatched;
 use Vimatech\EInvoicing\Events\EInvoiceRejected;
 use Vimatech\EInvoicing\Exceptions\NetworkException;
 use Vimatech\EInvoicing\Exceptions\RequestRefused;
+use Vimatech\EInvoicing\Exceptions\UnreadableResponse;
 use Vimatech\EInvoicing\Facades\EInvoice;
 use Vimatech\EInvoicing\Formats\UblGenerator;
 use Vimatech\EInvoicing\Networks\FrPdpDriver;
 use Vimatech\EInvoicing\Networks\PeppolDriver;
 use Vimatech\EInvoicing\Tests\Support\InvoiceFactory;
 
-function sendThroughPeppolAnswering(int $status, array $body): Throwable
+function sendThroughPeppolAnswering(int $status, array|string $body): Throwable
 {
     $http = new HttpFactory;
     $http->fake(['*/documents' => $http->response($body, $status)]);
@@ -88,3 +89,13 @@ it('announces no rejection for a transport failure', function () {
 
     Event::assertNotDispatched(EInvoiceRejected::class);
 });
+
+it('refuses to record a success whose body is not a JSON document', function (string $body) {
+    $e = sendThroughPeppolAnswering(200, $body);
+
+    expect($e)->toBeInstanceOf(UnreadableResponse::class)
+        ->toBeInstanceOf(NetworkException::class)
+        ->and($e->status)->toBe(200)
+        ->and($e->body)->toBe($body)
+        ->and($e->getMessage())->toContain('before sending it again');
+})->with(['empty' => '', 'html' => '<html><body>Service temporarily unavailable</body></html>', 'scalar' => '"ok"']);
