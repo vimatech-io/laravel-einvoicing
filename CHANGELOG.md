@@ -55,6 +55,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `RequestRefused` for these answers, and `send()` and `transmit()` fire `EInvoiceDispatched` and
   `EInvoiceRejected` with a `Rejected` result before rethrowing it. Every other failure is
   unchanged.
+- An inbound document without a message id was returned with `messageId` set to `''`, so two such
+  documents shared the same id and an application deduplicating on it kept one and silently dropped
+  the other. `PeppolDriver::receive()` and `FrPdpDriver::receive()` now raise `NetworkException`
+  for it, like an undecodable body, which stops the batch. If your partner sends the id under
+  another key, `receive()` now fails where it returned documents with an empty id: write a driver
+  that reads that key.
 
 ### Added
 

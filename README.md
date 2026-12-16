@@ -318,7 +318,9 @@ foreach (EInvoice::receive('peppol') as $inbound) {
 
 Bodies arrive base64-encoded. A body that is absent, that is not valid base64, or that decodes to
 nothing raises `NetworkException` naming the offending message id, and the whole batch stops: the
-package will not hand your application a document it could not decode. If your partner returns
+package will not hand your application a document it could not decode. The same applies to a
+document that carries no message id (`id`, or `messageId` on `peppol`): two such documents could not
+be told apart, so every `InboundDocument` has a non-empty `messageId` you can deduplicate on. If your partner returns
 unencoded bodies, extend the driver and override `decodeInbound()`; do not make it accept both,
 since the two cannot be told apart and the wrong guess silently yields a corrupt invoice.
 

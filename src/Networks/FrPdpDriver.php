@@ -72,7 +72,7 @@ final class FrPdpDriver extends AbstractHttpDriver
         $response = $this->exchange(fn () => $this->request()->get($this->config->path('inbound', '/inbox')));
 
         return $this->inboundDocuments($this->payloadList($response, 'invoices'), function (array $item): InboundDocument {
-            $messageId = $this->stringOrNull($item['id'] ?? null) ?? '';
+            $messageId = $this->inboundMessageId($item['id'] ?? null);
             $contents = $this->decodeInbound($item['content'] ?? null, $messageId);
 
             return new InboundDocument(

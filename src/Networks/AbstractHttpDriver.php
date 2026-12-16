@@ -139,6 +139,20 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
     }
 
     /**
+     * @throws NetworkException
+     */
+    protected function inboundMessageId(mixed $value): string
+    {
+        $messageId = $this->stringOrNull($value);
+
+        if ($messageId === null || trim($messageId) === '') {
+            throw NetworkException::malformedInbound($this->key, '', 'it carries no message id, so it cannot be told apart from any other document');
+        }
+
+        return $messageId;
+    }
+
+    /**
      * Override in a driver whose partner returns an unencoded body; never widen
      * this to accept both, which cannot be told apart and silently yields a
      * corrupt invoice.

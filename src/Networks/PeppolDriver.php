@@ -106,7 +106,7 @@ final class PeppolDriver extends AbstractHttpDriver
      */
     private function toInbound(array $item): InboundDocument
     {
-        $messageId = $this->stringOrNull($item['id'] ?? $item['messageId'] ?? null) ?? '';
+        $messageId = $this->inboundMessageId($item['id'] ?? $item['messageId'] ?? null);
         $contents = $this->decodeInbound($item['document'] ?? null, $messageId);
 
         return new InboundDocument(
