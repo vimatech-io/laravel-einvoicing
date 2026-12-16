@@ -174,6 +174,8 @@ final class CiiGenerator implements FormatGenerator
             $b->child($legal, 'ram:ID', $party->legalRegistrationId, $attrs);
         }
 
+        $this->appendTradeContact($b, $partyEl, $party);
+
         $address = $b->child($partyEl, 'ram:PostalTradeAddress');
         if ($party->postalZone !== null) {
             $b->child($address, 'ram:PostcodeCode', $party->postalZone);
@@ -189,14 +191,37 @@ final class CiiGenerator implements FormatGenerator
         }
         $b->child($address, 'ram:CountryID', $party->countryCode);
 
-        if ($party->contactEmail !== null) {
+        if ($party->endpointId !== null && $party->endpointScheme !== null) {
             $communication = $b->child($partyEl, 'ram:URIUniversalCommunication');
-            $b->child($communication, 'ram:URIID', $party->contactEmail, ['schemeID' => 'EM']);
+            $b->child($communication, 'ram:URIID', $party->endpointId, ['schemeID' => $party->endpointScheme]);
         }
 
         if ($party->hasVatId()) {
             $registration = $b->child($partyEl, 'ram:SpecifiedTaxRegistration');
             $b->child($registration, 'ram:ID', $party->vatId, ['schemeID' => 'VA']);
+        }
+    }
+
+    private function appendTradeContact(DomBuilder $b, DOMElement $partyEl, Party $party): void
+    {
+        if ($party->contactName === null && $party->contactPhone === null && $party->contactEmail === null) {
+            return;
+        }
+
+        $contact = $b->child($partyEl, 'ram:DefinedTradeContact');
+
+        if ($party->contactName !== null) {
+            $b->child($contact, 'ram:PersonName', $party->contactName);
+        }
+
+        if ($party->contactPhone !== null) {
+            $phone = $b->child($contact, 'ram:TelephoneUniversalCommunication');
+            $b->child($phone, 'ram:CompleteNumber', $party->contactPhone);
+        }
+
+        if ($party->contactEmail !== null) {
+            $email = $b->child($contact, 'ram:EmailURIUniversalCommunication');
+            $b->child($email, 'ram:URIID', $party->contactEmail);
         }
     }
 

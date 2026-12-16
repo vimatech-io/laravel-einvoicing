@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Vimatech\EInvoicing\Dtos\CanonicalInvoice;
+use Vimatech\EInvoicing\Dtos\Party;
 use Vimatech\EInvoicing\Dtos\PrecedingInvoiceReference;
 use Vimatech\EInvoicing\Enums\Format;
 use Vimatech\EInvoicing\Formats\CiiGenerator;
@@ -106,4 +107,35 @@ it('omits the line VAT rate of an item not subject to VAT (BR-O-05)', function (
 
     expect($xpath->evaluate("count({$lineTax}/ram:RateApplicablePercent)"))->toBe(0.0)
         ->and($xpath->evaluate("string({$lineTax}/ram:CategoryCode)"))->toBe('O');
+});
+
+it('carries the endpoint as the electronic address and the email as the contact (BT-34, BT-43)', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new CiiGenerator)->generate(InvoiceFactory::standardInvoice())->contents);
+    $xpath = new DOMXPath($dom);
+    ciiNamespaces($xpath);
+
+    $seller = '//ram:SellerTradeParty';
+
+    expect($xpath->evaluate("string({$seller}/ram:URIUniversalCommunication/ram:URIID)"))->toBe('0123456789')
+        ->and($xpath->evaluate("string({$seller}/ram:URIUniversalCommunication/ram:URIID/@schemeID)"))->toBe('0208')
+        ->and($xpath->evaluate("string({$seller}/ram:DefinedTradeContact/ram:PersonName)"))->toBe('John Doe')
+        ->and($xpath->evaluate("string({$seller}/ram:DefinedTradeContact/ram:TelephoneUniversalCommunication/ram:CompleteNumber)"))->toBe('+32 25 21 12 34')
+        ->and($xpath->evaluate("string({$seller}/ram:DefinedTradeContact/ram:EmailURIUniversalCommunication/ram:URIID)"))->toBe('john.doe@supplier.test')
+        ->and($xpath->evaluate("count({$seller}/ram:DefinedTradeContact/following-sibling::ram:PostalTradeAddress)"))->toBe(1.0)
+        ->and($xpath->evaluate("count({$seller}/ram:URIUniversalCommunication/following-sibling::ram:SpecifiedTaxRegistration)"))->toBe(1.0)
+        ->and($xpath->evaluate('string(//ram:BuyerTradeParty/ram:URIUniversalCommunication/ram:URIID)'))->toBe('9876543210');
+});
+
+it('emits no electronic address for a party without an endpoint', function () {
+    $base = InvoiceFactory::standardInvoice();
+    $seller = new Party(...array_merge(get_object_vars($base->seller), ['endpointId' => null, 'endpointScheme' => null]));
+    $invoice = new CanonicalInvoice(...array_merge(get_object_vars($base), ['seller' => $seller]));
+
+    $dom = new DOMDocument;
+    $dom->loadXML((new CiiGenerator)->generate($invoice)->contents);
+    $xpath = new DOMXPath($dom);
+    ciiNamespaces($xpath);
+
+    expect($xpath->evaluate('count(//ram:SellerTradeParty/ram:URIUniversalCommunication)'))->toBe(0.0);
 });

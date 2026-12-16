@@ -35,6 +35,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   quantity, as EN 16931 defines the line net amount. CII documents did not carry the base quantity
   at all, so a receiver read the price as per unit; it is now emitted as `ram:BasisQuantity`. A
   base quantity of zero or less is refused (`PEPPOL-EN16931-R121`).
+- CII documents carried each party's contact email (BT-43, BT-58) as its electronic address
+  (BT-34, BT-49), in `ram:URIUniversalCommunication` with the scheme `EM`, and never carried the
+  `endpointId` and `endpointScheme` set on the `Party`. A receiver routing on the electronic address
+  got the contact's mailbox. The electronic address is now the endpoint with its scheme, and the
+  contact name, telephone and email are emitted in `ram:DefinedTradeContact`, as UBL already did.
+  A party without an endpoint now has no electronic address in CII; if you relied on the email
+  being used as one, set `endpointId` to the address and `endpointScheme` to `EM`.
 
 ### Changed
 
