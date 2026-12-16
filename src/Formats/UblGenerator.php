@@ -16,6 +16,7 @@ use Vimatech\EInvoicing\Enums\ValidationProfile;
 use Vimatech\EInvoicing\Formats\Support\Decimal;
 use Vimatech\EInvoicing\Formats\Support\DomBuilder;
 use Vimatech\EInvoicing\Formats\Support\InvoiceValidator;
+use Vimatech\EInvoicing\Formats\Support\Text;
 use Vimatech\EInvoicing\Formats\Support\VatCategory;
 
 /**
@@ -98,20 +99,16 @@ final class UblGenerator implements FormatGenerator
             (string) $invoice->typeCode,
         );
 
-        if ($invoice->note !== null && $invoice->note !== '') {
-            $b->child($root, 'cbc:Note', $invoice->note);
-        }
+        $b->optionalChild($root, 'cbc:Note', $invoice->note);
 
         $b->child($root, 'cbc:DocumentCurrencyCode', $invoice->currency);
 
-        if ($invoice->buyerReference !== null) {
-            $b->child($root, 'cbc:BuyerReference', $invoice->buyerReference);
-        }
+        $b->optionalChild($root, 'cbc:BuyerReference', $invoice->buyerReference);
     }
 
     private function appendReferences(DomBuilder $b, DOMElement $root, CanonicalInvoice $invoice): void
     {
-        if ($invoice->orderReference !== null) {
+        if (Text::filled($invoice->orderReference)) {
             $orderReference = $b->child($root, 'cac:OrderReference');
             $b->child($orderReference, 'cbc:ID', $invoice->orderReference);
         }
@@ -134,19 +131,20 @@ final class UblGenerator implements FormatGenerator
         $partyWrapper = $b->child($root, $wrapper);
         $partyEl = $b->child($partyWrapper, 'cac:Party');
 
-        if ($party->endpointId !== null && $party->endpointScheme !== null) {
+        if ($party->hasElectronicAddress()) {
             $b->child($partyEl, 'cbc:EndpointID', $party->endpointId, ['schemeID' => $party->endpointScheme]);
         }
 
-        if ($party->legalRegistrationId !== null) {
+        $legalIdAttributes = Text::filled($party->legalRegistrationScheme)
+            ? ['schemeID' => $party->legalRegistrationScheme]
+            : [];
+
+        if (Text::filled($party->legalRegistrationId)) {
             $identification = $b->child($partyEl, 'cac:PartyIdentification');
-            $attrs = $party->legalRegistrationScheme !== null
-                ? ['schemeID' => $party->legalRegistrationScheme]
-                : [];
-            $b->child($identification, 'cbc:ID', $party->legalRegistrationId, $attrs);
+            $b->child($identification, 'cbc:ID', $party->legalRegistrationId, $legalIdAttributes);
         }
 
-        if ($party->tradingName !== null) {
+        if (Text::filled($party->tradingName)) {
             $partyName = $b->child($partyEl, 'cac:PartyName');
             $b->child($partyName, 'cbc:Name', $party->tradingName);
         }
@@ -162,12 +160,7 @@ final class UblGenerator implements FormatGenerator
 
         $legalEntity = $b->child($partyEl, 'cac:PartyLegalEntity');
         $b->child($legalEntity, 'cbc:RegistrationName', $party->name);
-        if ($party->legalRegistrationId !== null) {
-            $attrs = $party->legalRegistrationScheme !== null
-                ? ['schemeID' => $party->legalRegistrationScheme]
-                : [];
-            $b->child($legalEntity, 'cbc:CompanyID', $party->legalRegistrationId, $attrs);
-        }
+        $b->optionalChild($legalEntity, 'cbc:CompanyID', $party->legalRegistrationId, $legalIdAttributes);
 
         $this->appendContact($b, $partyEl, $party);
     }
@@ -176,25 +169,11 @@ final class UblGenerator implements FormatGenerator
     {
         $address = $b->child($partyEl, 'cac:PostalAddress');
 
-        if ($party->street !== null) {
-            $b->child($address, 'cbc:StreetName', $party->street);
-        }
-
-        if ($party->additionalStreet !== null) {
-            $b->child($address, 'cbc:AdditionalStreetName', $party->additionalStreet);
-        }
-
-        if ($party->city !== null) {
-            $b->child($address, 'cbc:CityName', $party->city);
-        }
-
-        if ($party->postalZone !== null) {
-            $b->child($address, 'cbc:PostalZone', $party->postalZone);
-        }
-
-        if ($party->countrySubdivision !== null) {
-            $b->child($address, 'cbc:CountrySubentity', $party->countrySubdivision);
-        }
+        $b->optionalChild($address, 'cbc:StreetName', $party->street);
+        $b->optionalChild($address, 'cbc:AdditionalStreetName', $party->additionalStreet);
+        $b->optionalChild($address, 'cbc:CityName', $party->city);
+        $b->optionalChild($address, 'cbc:PostalZone', $party->postalZone);
+        $b->optionalChild($address, 'cbc:CountrySubentity', $party->countrySubdivision);
 
         $country = $b->child($address, 'cac:Country');
         $b->child($country, 'cbc:IdentificationCode', $party->countryCode);
@@ -202,28 +181,19 @@ final class UblGenerator implements FormatGenerator
 
     private function appendContact(DomBuilder $b, DOMElement $partyEl, Party $party): void
     {
-        if ($party->contactName === null && $party->contactPhone === null && $party->contactEmail === null) {
+        if (! Text::filled($party->contactName) && ! Text::filled($party->contactPhone) && ! Text::filled($party->contactEmail)) {
             return;
         }
 
         $contact = $b->child($partyEl, 'cac:Contact');
-
-        if ($party->contactName !== null) {
-            $b->child($contact, 'cbc:Name', $party->contactName);
-        }
-
-        if ($party->contactPhone !== null) {
-            $b->child($contact, 'cbc:Telephone', $party->contactPhone);
-        }
-
-        if ($party->contactEmail !== null) {
-            $b->child($contact, 'cbc:ElectronicMail', $party->contactEmail);
-        }
+        $b->optionalChild($contact, 'cbc:Name', $party->contactName);
+        $b->optionalChild($contact, 'cbc:Telephone', $party->contactPhone);
+        $b->optionalChild($contact, 'cbc:ElectronicMail', $party->contactEmail);
     }
 
     private function appendPaymentMeans(DomBuilder $b, DOMElement $root, CanonicalInvoice $invoice): void
     {
-        if ($invoice->paymentMeansCode === null) {
+        if (! Text::filled($invoice->paymentMeansCode)) {
             return;
         }
 
@@ -235,15 +205,13 @@ final class UblGenerator implements FormatGenerator
             $b->child($means, 'cbc:PaymentDueDate', $invoice->dueDate->format('Y-m-d'));
         }
 
-        if ($invoice->paymentReference !== null) {
-            $b->child($means, 'cbc:PaymentID', $invoice->paymentReference);
-        }
+        $b->optionalChild($means, 'cbc:PaymentID', $invoice->paymentReference);
 
-        if ($invoice->payeeIban !== null) {
+        if (Text::filled($invoice->payeeIban)) {
             $account = $b->child($means, 'cac:PayeeFinancialAccount');
             $b->child($account, 'cbc:ID', $invoice->payeeIban);
 
-            if ($invoice->payeeBic !== null) {
+            if (Text::filled($invoice->payeeBic)) {
                 $institution = $b->child($account, 'cac:FinancialInstitutionBranch');
                 $b->child($institution, 'cbc:ID', $invoice->payeeBic);
             }
@@ -281,13 +249,8 @@ final class UblGenerator implements FormatGenerator
         $b->child($category, 'cbc:ID', $breakdown->category);
         $b->child($category, 'cbc:Percent', Decimal::percent($breakdown->percent, "{$label} (BT-119)"));
 
-        if ($breakdown->exemptionReasonCode !== null) {
-            $b->child($category, 'cbc:TaxExemptionReasonCode', $breakdown->exemptionReasonCode);
-        }
-
-        if ($breakdown->exemptionReason !== null) {
-            $b->child($category, 'cbc:TaxExemptionReason', $breakdown->exemptionReason);
-        }
+        $b->optionalChild($category, 'cbc:TaxExemptionReasonCode', $breakdown->exemptionReasonCode);
+        $b->optionalChild($category, 'cbc:TaxExemptionReason', $breakdown->exemptionReason);
 
         $scheme = $b->child($category, 'cac:TaxScheme');
         $b->child($scheme, 'cbc:ID', self::VAT_SCHEME);
@@ -332,19 +295,17 @@ final class UblGenerator implements FormatGenerator
         $b->child($lineEl, 'cbc:LineExtensionAmount', Decimal::amount($line->lineExtensionAmount, "{$label} (BT-131)"), ['currencyID' => $currency]);
 
         $item = $b->child($lineEl, 'cac:Item');
-        if ($line->description !== null) {
-            $b->child($item, 'cbc:Description', $line->description);
-        }
+        $b->optionalChild($item, 'cbc:Description', $line->description);
         $b->child($item, 'cbc:Name', $line->name);
 
-        if ($line->sellerItemId !== null) {
-            $sellersId = $b->child($item, 'cac:SellersItemIdentification');
-            $b->child($sellersId, 'cbc:ID', $line->sellerItemId);
-        }
-
-        if ($line->buyerItemId !== null) {
+        if (Text::filled($line->buyerItemId)) {
             $buyersId = $b->child($item, 'cac:BuyersItemIdentification');
             $b->child($buyersId, 'cbc:ID', $line->buyerItemId);
+        }
+
+        if (Text::filled($line->sellerItemId)) {
+            $sellersId = $b->child($item, 'cac:SellersItemIdentification');
+            $b->child($sellersId, 'cbc:ID', $line->sellerItemId);
         }
 
         $taxCategory = $b->child($item, 'cac:ClassifiedTaxCategory');

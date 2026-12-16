@@ -139,3 +139,33 @@ it('emits no electronic address for a party without an endpoint', function () {
 
     expect($xpath->evaluate('count(//ram:SellerTradeParty/ram:URIUniversalCommunication)'))->toBe(0.0);
 });
+
+it('emits no empty element for a blank optional value', function () {
+    $base = InvoiceFactory::blankOptionalTextInvoice();
+    $invoice = new CanonicalInvoice(...array_merge(get_object_vars($base), [
+        'buyer' => new Party(...array_merge(get_object_vars($base->buyer), ['endpointId' => '', 'endpointScheme' => ' '])),
+        'buyerReference' => '',
+    ]));
+
+    $dom = new DOMDocument;
+    $dom->loadXML((new CiiGenerator)->generate($invoice)->contents);
+    $xpath = new DOMXPath($dom);
+    ciiNamespaces($xpath);
+
+    expect($xpath->evaluate("count(//*[not(*) and normalize-space(.) = ''][not(self::ram:ApplicableHeaderTradeDelivery)])"))->toBe(0.0);
+});
+
+it('carries the trading name, subdivision, BIC and buyer item identifier (BT-28, BT-39, BT-86, BT-156)', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new CiiGenerator)->generate(InvoiceFactory::describedInvoice())->contents);
+    $xpath = new DOMXPath($dom);
+    ciiNamespaces($xpath);
+
+    $seller = '//ram:SellerTradeParty';
+    $means = '//ram:SpecifiedTradeSettlementPaymentMeans';
+
+    expect($xpath->evaluate("string({$seller}/ram:SpecifiedLegalOrganization/ram:ID/following-sibling::ram:TradingBusinessName)"))->toBe('Supplier Shop')
+        ->and($xpath->evaluate("string({$seller}/ram:PostalTradeAddress/ram:CountryID/following-sibling::ram:CountrySubDivisionName)"))->toBe('Brussels-Capital')
+        ->and($xpath->evaluate("string({$means}/ram:PayeePartyCreditorFinancialAccount/following-sibling::ram:PayeeSpecifiedCreditorFinancialInstitution/ram:BICID)"))->toBe('GEBABEBB')
+        ->and($xpath->evaluate('string(//ram:SpecifiedTradeProduct[1]/ram:SellerAssignedID/following-sibling::ram:BuyerAssignedID)'))->toBe('BUYER-7');
+});

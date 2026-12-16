@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Vimatech\EInvoicing\Dtos;
 
+use Vimatech\EInvoicing\Formats\Support\Text;
+
 /**
  * A neutral representation of a trading party (seller or buyer).
  *
@@ -49,13 +51,20 @@ final readonly class Party
         public ?string $contactEmail = null,
     ) {}
 
+    /**
+     * @phpstan-assert-if-true string $this->endpointId
+     * @phpstan-assert-if-true string $this->endpointScheme
+     */
     public function hasElectronicAddress(): bool
     {
-        return $this->endpointId !== null && $this->endpointScheme !== null;
+        return Text::filled($this->endpointId) && Text::filled($this->endpointScheme);
     }
 
+    /**
+     * @phpstan-assert-if-true string $this->vatId
+     */
     public function hasVatId(): bool
     {
-        return $this->vatId !== null && $this->vatId !== '';
+        return Text::filled($this->vatId);
     }
 }
