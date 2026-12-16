@@ -79,6 +79,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - `NetworkException` is no longer `final`, so that `RequestRefused` can extend it.
+- The README now states that the configuration is copied when the package is first resolved and that
+  each driver is cached per key, so credentials changed at runtime (for example per tenant) are not
+  used, even after `NetworkManager::forget()`. Documentation only, no behaviour change.
 - `composer.json`: the package `homepage` now points to `https://vimatech.io/open-source/`, and the author entry carries a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.
 
 ## [2.4.0] - 2026-10-05

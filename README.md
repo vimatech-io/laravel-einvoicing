@@ -355,6 +355,20 @@ stops the batch.
 `config/einvoicing.php` declares the available **networks**, the **country → network** routing
 table, and the default format. Credentials come from the environment.
 
+### Configuration is read once per container
+
+The `einvoicing` configuration is copied the first time the package is resolved in a container, and
+each network driver is built once per key from that copy. Changing the configuration afterwards has no
+effect on that container: `config(['einvoicing.networks.peppol.token' => ...])` before a second
+`send()` still sends the first token, and `EInvoice::networks()->forget('peppol')` rebuilds the driver
+from the same copy, not from the new configuration. The same applies to `routing`, `fallback` and
+`default_format`.
+
+A queue worker (`queue:work`) keeps one container for every job it runs. **Credentials that differ per tenant cannot be supplied by
+changing the configuration at runtime**: every tenant would send with the credentials of the first one
+resolved. Declare one network key per set of credentials and choose it with `networkKey` or a routing
+override, or register your own driver.
+
 `default_format` must be `ubl`, `cii` or `facturx`, in lower case. A routing entry or a `fallback` must
 be a network key or `null` (no route, no fallback). Any other value raises `EInvoicingException` the
 first time the package is used, instead of being replaced by UBL or dropped.
