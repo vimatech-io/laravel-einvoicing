@@ -61,6 +61,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   for it, like an undecodable body, which stops the batch. If your partner sends the id under
   another key, `receive()` now fails where it returned documents with an empty id: write a driver
   that reads that key.
+- An invalid `default_format` (`CII` in upper case, a typo, an empty `EINVOICING_FORMAT`) was
+  replaced by UBL without notice, and a routing entry or a `fallback` that was not a string (an
+  array, a number, a boolean) was dropped, so invoices for that country silently went to the
+  fallback network or failed as unsupported. Both now raise `EInvoicingException` naming the
+  setting the first time the package is used. A `null` routing entry still means no route for that
+  country.
 
 ### Added
 

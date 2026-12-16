@@ -12,7 +12,8 @@ return [
     |--------------------------------------------------------------------------
     |
     | The syntax produced by EInvoice::generate() / EInvoice::send() when no
-    | explicit format is supplied. One of: ubl, cii, facturx.
+    | explicit format is supplied. One of: ubl, cii, facturx, in lower case;
+    | any other value raises EInvoicingException when the package is first used.
     |
     */
 
@@ -89,7 +90,9 @@ return [
     |
     | Maps an ISO 3166-1 alpha-2 destination country (the buyer's country) to a
     | network key above. EInvoice::route('BE') and EInvoice::send($invoice)
-    | consult this table. Keys are matched case-insensitively.
+    | consult this table. Keys are matched case-insensitively. A null value
+    | means no route for that country; a value that is neither a string nor
+    | null raises EInvoicingException.
     |
     */
 

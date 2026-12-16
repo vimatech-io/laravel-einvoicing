@@ -9,6 +9,7 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use Vimatech\EInvoicing\Enums\Format;
+use Vimatech\EInvoicing\Exceptions\EInvoicingException;
 use Vimatech\EInvoicing\Networks\NetworkManager;
 use Vimatech\EInvoicing\Routing\EInvoiceRouter;
 
@@ -29,8 +30,8 @@ final class EInvoicingServiceProvider extends ServiceProvider
 
             $routes = [];
             foreach ($config->array('einvoicing.routing') as $country => $network) {
-                if (is_string($network)) {
-                    $routes[strtoupper((string) $country)] = $network;
+                if ($network !== null) {
+                    $routes[strtoupper((string) $country)] = self::networkKey("einvoicing.routing.{$country}", $network);
                 }
             }
 
@@ -39,13 +40,18 @@ final class EInvoicingServiceProvider extends ServiceProvider
             return new EInvoiceRouter(
                 $app->make(NetworkManager::class),
                 $routes,
-                is_string($fallback) ? $fallback : null,
+                $fallback === null ? null : self::networkKey('einvoicing.fallback', $fallback),
             );
         });
 
         $this->app->singleton(EInvoiceManager::class, function (Application $app): EInvoiceManager {
             $config = $app->make(Repository::class);
-            $default = Format::tryFrom($config->string('einvoicing.default_format', 'ubl')) ?? Format::Ubl;
+            $value = $config->string('einvoicing.default_format', Format::Ubl->value);
+            $default = Format::tryFrom($value) ?? throw new EInvoicingException(sprintf(
+                'The "einvoicing.default_format" setting is "%s", which is not one of %s. Fix it in config/einvoicing.php or in EINVOICING_FORMAT.',
+                $value,
+                implode(', ', array_column(Format::cases(), 'value')),
+            ));
 
             return new EInvoiceManager(
                 $app->make(NetworkManager::class),
@@ -56,6 +62,19 @@ final class EInvoicingServiceProvider extends ServiceProvider
         });
 
         $this->app->alias(EInvoiceManager::class, 'einvoice');
+    }
+
+    private static function networkKey(string $setting, mixed $value): string
+    {
+        if (! is_string($value)) {
+            throw new EInvoicingException(sprintf(
+                'The "%s" setting must name a network key from einvoicing.networks, got %s.',
+                $setting,
+                get_debug_type($value),
+            ));
+        }
+
+        return $value;
     }
 
     public function boot(): void

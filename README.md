@@ -355,6 +355,10 @@ stops the batch.
 `config/einvoicing.php` declares the available **networks**, the **country → network** routing
 table, and the default format. Credentials come from the environment.
 
+`default_format` must be `ubl`, `cii` or `facturx`, in lower case. A routing entry or a `fallback` must
+be a network key or `null` (no route, no fallback). Any other value raises `EInvoicingException` the
+first time the package is used, instead of being replaced by UBL or dropped.
+
 HTTP drivers read `base_url`, `token`, `auth`, `timeout`, `headers`, `verify`, `paths` and
 `status_map`. A setting that is present but cannot be read as the type it needs raises
 `InvalidDriverConfig` rather than being ignored, and environment strings such as `"120"` and
