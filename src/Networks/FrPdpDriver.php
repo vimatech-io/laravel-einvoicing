@@ -28,7 +28,7 @@ final class FrPdpDriver extends AbstractHttpDriver
 {
     public function send(GeneratedDocument $document, CanonicalInvoice $invoice): DispatchResult
     {
-        $response = $this->exchange(fn () => $this->request()->post($this->config->path('send', '/invoices'), [
+        $response = $this->exchangeSubmission(fn () => $this->request()->post($this->config->path('send', '/invoices'), [
             'format' => $document->format->value,
             'profile' => $document->profile,
             'supplier' => $this->frenchIdentifier($invoice->seller),
@@ -44,7 +44,7 @@ final class FrPdpDriver extends AbstractHttpDriver
             status: $providerStatus === null ? LifecycleStatus::Submitted : $this->mapStatus($providerStatus),
             network: $this->key,
             messageId: $this->stringOrNull($payload['id'] ?? $payload['invoiceId'] ?? null),
-            reason: $this->reason($payload),
+            reason: $this->partnerReason($payload),
             occurredAt: new DateTimeImmutable,
             raw: $payload,
         );
@@ -61,7 +61,7 @@ final class FrPdpDriver extends AbstractHttpDriver
             status: $this->mapStatus($this->stringOrNull($payload['status'] ?? $payload['statut'] ?? null)),
             network: $this->key,
             messageId: $messageId,
-            reason: $this->reason($payload),
+            reason: $this->partnerReason($payload),
             occurredAt: new DateTimeImmutable,
             raw: $payload,
         );
@@ -72,7 +72,7 @@ final class FrPdpDriver extends AbstractHttpDriver
         $response = $this->exchange(fn () => $this->request()->get($this->config->path('inbound', '/inbox')));
 
         return $this->inboundDocuments($this->payloadList($response, 'invoices'), function (array $item): InboundDocument {
-            $messageId = $this->inboundMessageId($item['id'] ?? null);
+            $messageId = $this->requiredInboundMessageId($item['id'] ?? null);
             $contents = $this->decodeInbound($item['content'] ?? null, $messageId);
 
             return new InboundDocument(
@@ -101,7 +101,7 @@ final class FrPdpDriver extends AbstractHttpDriver
         );
     }
 
-    protected function reason(array $payload): ?string
+    protected function partnerReason(array $payload): ?string
     {
         return $this->stringOrNull($payload['reason'] ?? $payload['motif'] ?? null);
     }

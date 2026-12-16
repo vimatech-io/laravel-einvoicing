@@ -10,6 +10,7 @@ use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
+use stdClass;
 use Throwable;
 use Vimatech\EInvoicing\Contracts\EInvoiceNetwork;
 use Vimatech\EInvoicing\Dtos\InboundDocument;
@@ -102,8 +103,7 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
     }
 
     /**
-     * A misconfiguration raised while building the request is not a transport
-     * failure and must not be presented as one; retrying it never succeeds.
+     * For a read. An empty body reads as nothing to report; a body that is not JSON is refused.
      *
      * @param  Closure(): Response  $exchange
      *
@@ -115,14 +115,38 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
     {
         $response = $this->answer($exchange);
 
-        if (! is_array($response->json())) {
-            throw new UnreadableResponse($this->key, $response->status(), $response->body());
+        if (trim($response->body()) !== '' && ! is_array($response->json())) {
+            throw UnreadableResponse::afterRead($this->key, $response->status(), $response->body());
         }
 
         return $response;
     }
 
     /**
+     * For a submission. An empty body is an acceptance without details (often HTTP 202); a body
+     * that is not a JSON object leaves the outcome unknown and is refused.
+     *
+     * @param  Closure(): Response  $exchange
+     *
+     * @throws RequestRefused
+     * @throws UnreadableResponse
+     * @throws NetworkException
+     */
+    protected function exchangeSubmission(Closure $exchange): Response
+    {
+        $response = $this->answer($exchange);
+
+        if (trim($response->body()) !== '' && ! $response->object() instanceof stdClass) {
+            throw UnreadableResponse::afterSubmission($this->key, $response->status(), $response->body());
+        }
+
+        return $response;
+    }
+
+    /**
+     * A misconfiguration raised while building the request is not a transport
+     * failure and must not be presented as one; retrying it never succeeds.
+     *
      * @param  Closure(): Response  $exchange
      *
      * @throws RequestRefused
@@ -140,7 +164,7 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
             if ($status === 400 || $status === 422) {
                 $payload = $this->payload($e->response);
 
-                throw new RequestRefused($this->key, $status, $this->reason($payload), $payload, $e);
+                throw new RequestRefused($this->key, $status, $this->partnerReason($payload), $payload, $e);
             }
 
             throw NetworkException::transport($this->key, $e->getMessage(), $e);
@@ -152,7 +176,7 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
     /**
      * @param  array<string, mixed>  $payload
      */
-    protected function reason(array $payload): ?string
+    protected function partnerReason(array $payload): ?string
     {
         return $this->stringOrNull($payload['reason'] ?? null);
     }
@@ -160,7 +184,7 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
     /**
      * @throws NetworkException
      */
-    protected function inboundMessageId(mixed $value): string
+    protected function requiredInboundMessageId(mixed $value): string
     {
         $messageId = $this->stringOrNull($value);
 
