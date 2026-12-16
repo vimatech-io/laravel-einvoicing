@@ -36,7 +36,8 @@
     "require-dev": {
         "orchestra/testbench": "^10.0 || ^11.0",
         "pestphp/pest": "^3.0 || ^4.0",
-        "larastan/larastan": "^3.0",
+        "phpstan/phpstan": "^2.4",
+        "larastan/larastan": "^3.16",
         "laravel/pint": "^1.18"
     },
     "autoload": {
