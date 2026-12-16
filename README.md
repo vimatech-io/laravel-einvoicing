@@ -31,9 +31,10 @@ Laravel 12 and 13, and dispatch them through pluggable networks (Peppol access p
 - **Profile-scoped validation**: mandatory-field and arithmetic checks fail fast with actionable
   messages before anything is rendered or transmitted. The EN 16931 core applies to every document;
   the extra rules of a CIUS apply only when that profile is the one being emitted. Arithmetic checks
-  run at the currency's scale. A line net amount (BT-131) and a breakdown's VAT amount (BT-117) may
-  differ by two of its smallest units (0.02 at two decimals) from the value computed for them; a
-  breakdown's taxable amount (BT-116) must equal the sum of its lines exactly.
+  run at the currency's scale. A line net amount (BT-131) may differ by 0.02 from quantity × price
+  (`PEPPOL-EN16931-R120`), in any currency; a breakdown's VAT amount (BT-117) by two of the
+  currency's smallest units from taxable × rate, and by nothing in a category that carries no VAT;
+  a breakdown's taxable amount (BT-116) must equal the sum of its lines exactly.
 - **No silent rounding of money**: an amount, a unit price or a VAT rate that its XML field cannot
   carry is refused with an `InvalidInvoice` naming the business term, never rounded into one that
   fits. Quantities are the exception, described under [Precision and currency scale](#precision-and-currency-scale).
@@ -130,8 +131,8 @@ cannot hold them:
 A quantity has no exact decimal form when it is prorated (a third of a month), so it is rounded
 rather than refused. Each line net amount (BT-131) is then checked against the quantity as it is
 emitted, times the price, divided by the price base quantity as it is emitted when there is one: a
-rounding that moves the line by more than two of the currency's smallest units is refused, never
-emitted (`PEPPOL-EN16931-R120`). A base quantity that is not greater than zero at the six decimals it
+rounding that moves the line by more than 0.02 is refused, never emitted
+(`PEPPOL-EN16931-R120`), whatever the currency: a yen line of 3 × 33.50 cannot be stated as 101. A base quantity that is not greater than zero at the six decimals it
 is emitted with is refused, so `0.0000004` is refused like `0`. A number that is not finite (`NAN`,
 `INF`) in any field is refused, naming the field.
 
@@ -292,26 +293,32 @@ sending it again unchanged is refused again. It carries `network`, `status` (the
 `send()` and `transmit()` first fire `EInvoiceDispatched` and `EInvoiceRejected` with a `Rejected`
 result carrying that reason, then rethrow it.
 
-A success status whose body is not a JSON document (empty, an HTML page from a proxy, a bare
-string) raises `Vimatech\EInvoicing\Exceptions\UnreadableResponse`, carrying `network`, `status`
-and the raw `body`, instead of a result with no message id. The partner may have accepted the
-request: check with it before sending again, or the invoice may be transmitted twice. It extends
-`NetworkException` and fires no event.
+A success status with an empty body (often HTTP 202) is an acceptance without details: `send()`
+returns `Submitted` with no message id. A submission answered with a body that is not a JSON object
+(an HTML page from a proxy, a bare string, a list) raises
+`Vimatech\EInvoicing\Exceptions\UnreadableResponse`, carrying `network`, `status` and the raw
+`body`: the partner may have accepted the document, so reconcile with it rather than send it again,
+or the invoice may be transmitted twice. It fires no event. A read (`fetchStatus()`, `receive()`)
+answered with an empty body reports nothing (`Unknown`, no documents), and one answered with a body
+that is not JSON raises `UnreadableResponse` as well.
 
-Any other failure (no answer, a timeout, HTTP 401, 403, 404, 408, 429 or 5xx) is a plain
-`NetworkException` and fires neither `EInvoiceDispatched` nor `EInvoiceRejected`. `RequestRefused` extends `NetworkException`, so a
-`catch (NetworkException $e)` still catches both; catch `RequestRefused` first to stop retrying a
-refused invoice:
+Any other failure (no answer, a timeout, HTTP 409 and every other 4xx outside 400 and 422, or 5xx)
+is a plain `NetworkException` and fires neither `EInvoiceDispatched` nor `EInvoiceRejected`. Some of
+these do not succeed on a retry until something else changes (401, 403, 404, 409), so a retry loop
+must cap its attempts.
+`RequestRefused` and `UnreadableResponse` both extend `NetworkException`, so catch them first:
 
 ```php
-use Vimatech\EInvoicing\Exceptions\{NetworkException, RequestRefused};
+use Vimatech\EInvoicing\Exceptions\{NetworkException, RequestRefused, UnreadableResponse};
 
 try {
     EInvoice::send($invoice);
 } catch (RequestRefused $e) {
     // fix the invoice: $e->reason
+} catch (UnreadableResponse $e) {
+    // reconcile with the partner, do not resend
 } catch (NetworkException $e) {
-    // retry later
+    // retry later, a bounded number of times
 }
 ```
 
@@ -582,7 +589,9 @@ it('handles a rejection', function () {
   computed by summing many rounded lines can be refused here and accepted there. The line net
   amount check (`PEPPOL-EN16931-R120`) also runs for CII, which the CEN artefacts do not check. A
   breakdown's taxable amount must match its lines exactly in both syntaxes, although the CEN UBL
-  binding of `BR-S-08` allows a difference under one unit. Not checked natively: the code lists of
+  binding of `BR-S-08` and the CII binding of `BR-E-08` allow a difference under one unit. A VAT
+  breakdown that no line carries is refused even when its taxable amount is zero, which the UBL
+  artefacts accept. Not checked natively: the code lists of
   currencies (`BR-CL-03`), electronic address schemes and payment means, the country prefix of a VAT
   identifier (`BR-CO-09`), the mandate reference that payment means `49` and `59` require
   (`PEPPOL-EN16931-R061`), and the delivery information that category `K` requires (`BR-IC-11`,

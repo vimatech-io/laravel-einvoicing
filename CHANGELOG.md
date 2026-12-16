@@ -7,6 +7,53 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Upgrading
+
+Behaviour changes first: each of these makes an invoice that generated on 2.4 raise `InvalidInvoice`
+(or a dispatch raise a `NetworkException`), and is detailed under Fixed.
+
+- Lines and VAT breakdowns must agree per category and rate, and a breakdown's taxable amount must
+  equal its lines exactly: a 0.01 gap is refused.
+- The line net amount may differ from quantity × price ÷ base quantity by 0.02 in any currency. In a
+  zero-decimal currency that is stricter than before (a yen line of 3 × 33.50 stated as 101 is
+  refused), and the price is now divided by the base quantity (200 items at 5.00 per 100 with a line
+  of 1000.00 is refused).
+- A breakdown in a category that carries no VAT (`Z`, `E`, `AE`, `K`, `G`, `O`) must have a VAT
+  amount of exactly 0.
+- Text with control characters or invalid UTF-8 is refused, naming the field. A blank optional
+  value is absent and no longer satisfies a rule that requires it.
+- Reverse charge without the identifiers `BR-AE-02` requires, a VAT identifier on an invoice not
+  subject to VAT, category `O` mixed with another category, a negative item price, a negative paid
+  amount and an unknown VAT category code are refused.
+- An inbound document without a message id stops `receive()`. An invalid `default_format` or a
+  routing entry that is not a string raises `EInvoicingException`.
+- Catch `RequestRefused` (fix the invoice, do not retry) and `UnreadableResponse` (reconcile with the
+  partner, do not resend) before `NetworkException`: both extend it, so a retry loop on
+  `NetworkException` would otherwise resend a refused invoice or one the partner may have accepted.
+  Cap the attempts of that loop: HTTP 401, 403, 404 and 409 are transport failures that do not
+  succeed on a retry until something else changes.
+
+### Rendering changes
+
+Regenerating a stored invoice can produce different bytes from the ones issued. To send again what
+was issued, transmit the stored document (`GeneratedDocument::fromStored()`, then `transmit()`)
+rather than rendering the invoice anew.
+
+- CII: the electronic address (BT-34, BT-49) is the party's endpoint and scheme. The contact email
+  no longer appears in `ram:URIUniversalCommunication` with the scheme `EM`; the contact name,
+  telephone and email are emitted in `ram:DefinedTradeContact`.
+- CII: `ram:BasisQuantity`, `ram:CountrySubDivisionName`, `ram:TradingBusinessName`,
+  `ram:PayeeSpecifiedCreditorFinancialInstitution/ram:BICID` and `ram:BuyerAssignedID` are emitted
+  when the model carries them.
+- UBL credit notes with a due date carry it in `cac:PaymentMeans/cbc:PaymentDueDate` and in
+  `cac:PaymentTerms/cbc:Note`.
+- UBL items with both identifiers emit `cac:BuyersItemIdentification` before
+  `cac:SellersItemIdentification`.
+- A line in category `O` carries no line VAT rate.
+- Quantities and base quantities with 5 or 6 decimals render with them instead of being rounded to
+  4.
+- Blank optional strings emit no element.
+
 ### Removed
 
 - Laravel 11 support. Laravel 11 stopped receiving security fixes on 12 March 2026, and advisories published for the framework on 9 December 2026 cover every 11.x release with no fix to come: Composer 2.11 refuses to install any of them unless advisory blocking is turned off. An application on Laravel 11 resolves to the last release that declared it.
@@ -27,12 +74,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   must carry a zero rate (`BR-Z-05`, ...). The grand-total comparison, which allowed 0.02 of
   difference and let a 0.01 gap through although the CII binding of `BR-S-08` refuses it, is
   removed: the per-category check covers it.
-  **This is stricter:** an invoice whose lines and breakdowns disagree, and which generated until
-  now, raises `InvalidInvoice` naming the category, the rate and the amounts. Such a document was
-  already wrong and is refused by the CEN validation artefacts.
+  **Behaviour change:** an invoice whose lines and breakdowns disagree, and which generated until
+  now, raises `InvalidInvoice` naming the category, the rate and the amounts. The artefacts do not
+  all refuse such a document: the UBL binding of `BR-S-08` and the CII binding of `BR-E-08` accept a
+  taxable gap under one unit, so a UBL invoice whose standard-rated breakdown is 0.01 away from its
+  lines, accepted there, is refused here.
 - The check of a standard-rated VAT breakdown's rate cited `BR-S-05`, a rule on invoice lines; it
   now names the business term, BT-119, and the missing exemption reason names its rule (`BR-E-10`,
-  `BR-AE-10`, ...). A breakdown declared at the wrong rate, or a missing VAT breakdown, is no longer
+  `BR-AE-10`, ...). A breakdown that no line carries cites `BR-x-08` when it declares a taxable
+  amount, as the artefacts do, and `BG-23` when it declares none. A breakdown declared at the wrong rate, or a missing VAT breakdown, is no longer
   reported twice. A defect can still break more than one rule: a wrong line net amount is reported
   on the line (BT-131) and, when the breakdown holds the correct sum, on the breakdown (`BR-S-08`).
 - Quantities (BT-129) and price base quantities (BT-149) were rounded to four decimals while the
@@ -44,7 +94,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   most four decimals render exactly as before.
 - The line check ignored the price base quantity (BT-149): 200 items at 5.00 per 100 with a line
   net amount of 10.00 was refused as not matching 1000.00. The price is now divided by the base
-  quantity as it is emitted, as EN 16931 defines the line net amount. CII documents did not carry
+  quantity as it is emitted, as EN 16931 defines the line net amount. **Behaviour change:** the
+  inverse case, the same line stated as 1000.00, validated until now and is refused. CII documents did not carry
   the base quantity at all, so a receiver read the price as per unit; it is now emitted as
   `ram:BasisQuantity`. A base quantity that is not greater than zero at the six decimals it is
   emitted with is refused (`PEPPOL-EN16931-R121`): a value such as `0.0000004`, above zero but
@@ -84,8 +135,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is altered without notice.
 - A number that is not finite (`NAN`, `INF`) in a price, an amount, a rate or the paid amount passed
   `violations()` with no finding and then failed inside the generator with an `EInvoicingException`
-  that named no field. It is now a violation naming the field, and the arithmetic checks, which
-  cannot be evaluated on it, are skipped.
+  that named no field. It is now a violation naming the field; the arithmetic checks, which cannot
+  be evaluated on it, are skipped, and every other check still runs. Only values a document renders
+  are checked: the `metadata` array is never inspected.
 - A blank optional value (`''`, or only spaces) was treated as present: it was emitted as an empty
   element (`PEPPOL-EN16931-R008`), and an empty `endpointId` counted as an electronic address in CII
   (`BR-63`, `BR-CL-25`). A blank value is now absent everywhere: nothing is emitted for it, and
@@ -103,8 +155,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   against the D16B schema and the CEN artefacts.
 - The arithmetic checks compared floats against a tolerance of 0.02, so the result at the boundary
   depended on binary representation: a VAT amount 0.02 away was refused while a line net amount
-  0.02 away was accepted. Both now compare in the currency's smallest units: two units of
-  difference are accepted, three are refused.
+  0.02 away was accepted. The VAT amount (`BR-CO-17`) now compares in the currency's smallest units:
+  two units of difference are accepted, three refused. The line net amount allows 0.02 in any
+  currency, as `PEPPOL-EN16931-R120` states, instead of two smallest units. **Behaviour change:** in
+  a zero-decimal currency a line may no longer differ by up to 2 whole units (3 × 33.50 yen stated
+  as 101 is refused); in a three-decimal currency the allowance widens from 0.002 to 0.02.
+- A VAT breakdown in a category that carries no VAT (`Z`, `E`, `AE`, `K`, `G`, `O`) passed with a
+  VAT amount of up to 0.02 and was emitted with it, which the CEN artefacts refuse.
+  **Behaviour change:** its VAT amount must now be exactly 0 (`BR-Z-09`, `BR-E-09`, `BR-AE-09`,
+  `BR-IC-09`, `BR-G-09`, `BR-O-09`).
 - Several EN 16931 rules were not checked, so the invoice was generated and then refused by the CEN
   artefacts. **Behaviour change:** each now raises `InvalidInvoice` before anything is rendered:
   - reverse charge (`AE`) without the seller VAT identifier, or without the buyer VAT identifier and
@@ -119,9 +178,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
   The seller VAT identifier check for standard-rated VAT (`BR-S-02`) now looks at the lines, as the
   rule does, rather than at the breakdowns, and is reported once.
-- A partner answering a success status with a body that is not a JSON document (empty, an HTML page
-  from a proxy) was recorded as `Submitted` with no message id, so the invoice could never be
-  polled or told apart. The HTTP drivers now raise `UnreadableResponse`; see Added.
+- A partner answering a submission with a success status and a body that is not a JSON object (an
+  HTML page from a proxy, a bare string) was recorded as `Submitted` with no message id, so the
+  invoice could never be polled or told apart. The HTTP drivers now raise `UnreadableResponse`. The
+  rule: an empty body is an acceptance without details and still returns `Submitted`; a read
+  (`fetchStatus()`, `receive()`) answered with an empty body still reports `Unknown` or no
+  documents; any other body that is not JSON (not a JSON object, for a submission) raises
+  `UnreadableResponse`, whose message advises reconciling with the partner only after a submission.
+- A listener of `EInvoiceDispatched` or `EInvoiceRejected` that threw while a refusal was announced
+  replaced the `RequestRefused`, so the caller never learnt the partner had refused the invoice. The
+  refusal is now always thrown, with the listener's exception chained to it.
 - An invalid `default_format` (`CII` in upper case, a typo, an empty `EINVOICING_FORMAT`) was
   replaced by UBL without notice, and a routing entry or a `fallback` that was not a string (an
   array, a number, a boolean) was dropped, so invoices for that country silently went to the
@@ -135,14 +201,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `network`, the HTTP `status`, the partner's `reason` and its decoded `payload`. Code catching
   `NetworkException` keeps catching it.
 - `Vimatech\EInvoicing\Exceptions\UnreadableResponse`, extending `NetworkException`, carrying the
-  `network`, the HTTP `status` and the raw `body`. The partner may have accepted the request, so
-  check with it before sending again.
-- `AbstractHttpDriver::reason()`, which reads the refusal reason from a partner payload; override it
-  in a driver whose partner uses another key.
+  `network`, the HTTP `status` and the raw `body`. After a submission the partner may have accepted
+  the document: reconcile with it, do not resend.
+- `AbstractHttpDriver::partnerReason()`, which reads the reason from a partner payload; override it
+  in a driver whose partner uses another key. `AbstractHttpDriver::exchangeSubmission()`, the
+  counterpart of `exchange()` for a request that submits a document, and
+  `AbstractHttpDriver::requiredInboundMessageId()`, which refuses an inbound document without an id.
 
 ### Changed
 
 - `NetworkException` is no longer `final`, so that `RequestRefused` can extend it.
+- `Formats\Support\Decimal` is marked `@internal`, like the other classes of that namespace: it
+  formats values for the generators and is not part of the public API.
 - The README now states that the configuration is copied when the package is first resolved and that
   each driver is cached per key, so credentials changed at runtime (for example per tenant) are not
   used, even after `NetworkManager::forget()`. Documentation only, no behaviour change.
