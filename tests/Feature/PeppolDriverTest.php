@@ -170,4 +170,5 @@ it('refuses an inbound document that carries no message id', function (array $en
 })->with([
     'absent' => [['document' => base64_encode('<Invoice/>'), 'format' => 'ubl']],
     'empty' => [['id' => '', 'document' => base64_encode('<Invoice/>'), 'format' => 'ubl']],
+    'whitespace' => [['id' => " \t ", 'document' => base64_encode('<Invoice/>'), 'format' => 'ubl']],
 ]);
