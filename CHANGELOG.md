@@ -23,6 +23,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **This is stricter:** an invoice whose lines and breakdowns disagree, and which generated until
   now, raises `InvalidInvoice` naming the category, the rate and the amounts. Such a document was
   already wrong and is refused by the CEN validation artefacts.
+- Quantities (BT-129) and price base quantities (BT-149) were rounded to four decimals while the
+  line check used the unrounded value: a prorated quantity of 1/3 at 3000.00 passed validation as
+  1000.00 and was emitted as `0.3333`, which a receiver computes as 999.90 (Peppol
+  `PEPPOL-EN16931-R120`), and a quantity of 0.00004 was emitted as `0.00`. Quantities are now
+  emitted with up to six decimals, and the line net amount (BT-131) is checked against the quantity
+  as emitted, so a rounding that changes the line is refused instead of shipped. Quantities with at
+  most four decimals render exactly as before.
+- The line check ignored the price base quantity (BT-149): 200 items at 5.00 per 100 with a line
+  net amount of 10.00 was refused as not matching 1000.00. The price is now divided by the base
+  quantity, as EN 16931 defines the line net amount. CII documents did not carry the base quantity
+  at all, so a receiver read the price as per unit; it is now emitted as `ram:BasisQuantity`. A
+  base quantity of zero or less is refused (`PEPPOL-EN16931-R121`).
 
 ### Changed
 

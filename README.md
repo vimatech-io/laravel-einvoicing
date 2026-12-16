@@ -33,8 +33,9 @@ Laravel 11, 12 and 13, and dispatch them through pluggable networks (Peppol acce
   the extra rules of a CIUS apply only when that profile is the one being emitted. Arithmetic checks
   run at the currency's scale and allow two of its smallest units (0.02 at two decimals) to absorb
   per-line rounding.
-- **No silent rounding**: a value that its XML field cannot carry is refused with an `InvalidInvoice`
-  naming the business term, never rounded into one that fits.
+- **No silent rounding of money**: an amount, a unit price or a VAT rate that its XML field cannot
+  carry is refused with an `InvalidInvoice` naming the business term, never rounded into one that
+  fits. Quantities are the exception, described under [Precision and currency scale](#precision-and-currency-scale).
 - **Lifecycle events**: `EInvoiceGenerated`, `EInvoiceDispatched`, `EInvoiceDelivered`,
   `EInvoiceRejected`, `EInvoiceReceived`.
 
@@ -123,6 +124,13 @@ cannot hold them:
 | Amounts (BT-106 to BT-117, BT-131) | exactly 2 decimals | the value has a third decimal (EN 16931 `BR-DEC`) |
 | Unit price (BT-146) | 2 to 6 decimals, trailing zeros trimmed | the value has a seventh decimal |
 | VAT rate (BT-119, BT-152) | 2 to 4 decimals, trailing zeros trimmed | the value has a fifth decimal |
+| Quantity (BT-129) and price base quantity (BT-149) | up to 6 decimals, trailing zeros trimmed, a whole number as `5.00` | never: rounded at the sixth decimal |
+
+A quantity has no exact decimal form when it is prorated (a third of a month), so it is rounded
+rather than refused. Each line net amount (BT-131) is then checked against the quantity as it is
+emitted, times the price, divided by the price base quantity when there is one: a rounding that
+moves the line by more than the tolerance below is refused, never emitted. A base quantity of zero
+or less is refused.
 
 Floats built from exact decimals are accepted as those decimals: `0.1 + 0.2` renders as `0.30`.
 

@@ -184,3 +184,57 @@ it('refuses an amount scale that no ISO 4217 currency uses', function (int $deci
     expect(fn () => precisionInvoice([[1.0, 1.0, 1.0]], 20.0, 0.2, amountDecimals: $decimals))
         ->toThrow(InvalidInvoice::class, 'BT-5');
 })->with([-1, 5]);
+
+it('keeps a quantity (BT-129) at up to six decimals, trailing zeros trimmed', function () {
+    expect(Decimal::quantity(0.00004))->toBe('0.00004')
+        ->and(Decimal::quantity(1.234567))->toBe('1.234567')
+        ->and(Decimal::quantity(1.2))->toBe('1.2')
+        ->and(Decimal::quantity(3.0))->toBe('3.00');
+});
+
+it('emits a prorated quantity whose product still equals the line net amount', function () {
+    $invoice = precisionInvoice([[1 / 3, 3000.0, 1000.0]], 20.0, 200.0);
+
+    $quantity = xmlValues((new UblGenerator)->generate($invoice)->contents, 'InvoicedQuantity')[0];
+
+    expect($quantity)->toBe('0.333333')
+        ->and(abs((float) $quantity * 3000.0 - 1000.0))->toBeLessThanOrEqual(0.02);
+});
+
+it('checks the line net amount against the quantity as it will be emitted', function () {
+    $invoice = precisionInvoice([[0.0000004, 1000000.0, 0.4]], 20.0, 0.08);
+
+    expect(implode(' ', (new InvoiceValidator)->violations($invoice)))->toContain('Line 1 (BT-131)');
+});
+
+function baseQuantityInvoice(?float $baseQuantity, float $amount = 10.0): CanonicalInvoice
+{
+    $base = InvoiceFactory::standardInvoice();
+
+    return new CanonicalInvoice(
+        number: 'BASE-1',
+        issueDate: $base->issueDate,
+        currency: 'EUR',
+        seller: $base->seller,
+        buyer: $base->buyer,
+        lines: [new LineItem('1', 'Screws', 200.0, 5.0, $amount, 'S', 20.0, baseQuantity: $baseQuantity)],
+        taxBreakdowns: [new TaxBreakdown('S', 20.0, $amount, round($amount * 0.2, 2))],
+        buyerReference: $base->buyerReference,
+    );
+}
+
+it('divides the price by its base quantity (BT-149) when checking the line net amount', function () {
+    expect((new InvoiceValidator)->violations(baseQuantityInvoice(100.0)))->toBe([])
+        ->and(implode(' ', (new InvoiceValidator)->violations(baseQuantityInvoice(100.0, 1000.0))))->toContain('BT-131');
+});
+
+it('refuses a base quantity that is not above zero (PEPPOL-EN16931-R121)', function (float $baseQuantity) {
+    expect(implode(' ', (new InvoiceValidator)->violations(baseQuantityInvoice($baseQuantity))))->toContain('BT-149');
+})->with([0.0, -100.0]);
+
+it('emits the base quantity in UBL and CII', function () {
+    $invoice = baseQuantityInvoice(100.0);
+
+    expect(xmlValues((new UblGenerator)->generate($invoice)->contents, 'BaseQuantity'))->toBe(['100.00'])
+        ->and(xmlValues((new CiiGenerator)->generate($invoice)->contents, 'BasisQuantity'))->toBe(['100.00']);
+});

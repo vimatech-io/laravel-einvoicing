@@ -178,9 +178,22 @@ final class InvoiceValidator
             $violations[] = 'Line '.$position.' ('.self::rule($line->taxCategory, '05')."): category {$line->taxCategory} requires a zero VAT rate";
         }
 
-        $expected = round($line->quantity * $line->netPrice, $decimals);
+        if (! is_finite($line->quantity)) {
+            $violations[] = "Line {$position} (BT-129): the quantity must be a finite number";
+
+            return;
+        }
+
+        $baseQuantity = $line->baseQuantity ?? 1.0;
+        if ($baseQuantity <= 0) {
+            $violations[] = "Line {$position} (BT-149): the price base quantity must be greater than zero";
+
+            return;
+        }
+
+        $expected = round((float) Decimal::quantity($line->quantity) * $line->netPrice / $baseQuantity, $decimals);
         if (abs($expected - round($line->lineExtensionAmount, $decimals)) > self::tolerance($decimals)) {
-            $violations[] = "Line {$position} (BT-131): net amount {$line->lineExtensionAmount} does not match quantity × price ({$expected})";
+            $violations[] = "Line {$position} (BT-131): net amount {$line->lineExtensionAmount} does not match quantity × price ÷ base quantity ({$expected})";
         }
     }
 

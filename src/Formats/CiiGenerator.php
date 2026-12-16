@@ -125,6 +125,10 @@ final class CiiGenerator implements FormatGenerator
         $price = $b->child($agreement, 'ram:NetPriceProductTradePrice');
         $b->child($price, 'ram:ChargeAmount', Decimal::unitPrice($line->netPrice, "{$label} (BT-146)"));
 
+        if ($line->baseQuantity !== null) {
+            $b->child($price, 'ram:BasisQuantity', Decimal::quantity($line->baseQuantity), ['unitCode' => $line->unitCode]);
+        }
+
         $delivery = $b->child($item, 'ram:SpecifiedLineTradeDelivery');
         $b->child($delivery, 'ram:BilledQuantity', Decimal::quantity($line->quantity), ['unitCode' => $line->unitCode]);
 
