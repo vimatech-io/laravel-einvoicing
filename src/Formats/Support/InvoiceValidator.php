@@ -253,7 +253,7 @@ final class InvoiceValidator
 
         foreach (self::fields($invoice) as $path => $value) {
             if (is_float($value) && ! is_finite($value)) {
-                $violations[] = "{$path}: {$value} is not a finite number";
+                $violations[] = sprintf('%s: %s is not a finite number', $path, var_export($value, true));
                 $finite = false;
             }
 
