@@ -343,7 +343,9 @@ final class UblGenerator implements FormatGenerator
 
         $taxCategory = $b->child($item, 'cac:ClassifiedTaxCategory');
         $b->child($taxCategory, 'cbc:ID', $line->taxCategory);
-        $b->child($taxCategory, 'cbc:Percent', Decimal::percent($line->taxPercent, "{$label} (BT-152)"));
+        if ($line->carriesVatRate()) {
+            $b->child($taxCategory, 'cbc:Percent', Decimal::percent($line->taxPercent, "{$label} (BT-152)"));
+        }
         $scheme = $b->child($taxCategory, 'cac:TaxScheme');
         $b->child($scheme, 'cbc:ID', self::VAT_SCHEME);
 

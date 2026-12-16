@@ -101,6 +101,40 @@ final class InvoiceFactory
         );
     }
 
+    public static function outOfScopeInvoice(): CanonicalInvoice
+    {
+        $withoutVatId = static fn (Party $party): Party => new Party(...array_merge(get_object_vars($party), ['vatId' => null]));
+
+        return new CanonicalInvoice(
+            number: 'INV-2024-0002',
+            issueDate: new DateTimeImmutable('2024-01-15'),
+            currency: 'EUR',
+            seller: $withoutVatId(self::seller()),
+            buyer: $withoutVatId(self::buyer()),
+            lines: [
+                new LineItem(
+                    id: '1',
+                    name: 'Disbursement',
+                    quantity: 1.0,
+                    netPrice: 100.0,
+                    lineExtensionAmount: 100.0,
+                    taxCategory: 'O',
+                    taxPercent: 0.0,
+                ),
+            ],
+            taxBreakdowns: [
+                new TaxBreakdown(
+                    category: 'O',
+                    percent: 0.0,
+                    taxableAmount: 100.0,
+                    taxAmount: 0.0,
+                    exemptionReason: 'Not subject to VAT',
+                ),
+            ],
+            buyerReference: 'PO-98765',
+        );
+    }
+
     public static function creditNote(): CanonicalInvoice
     {
         $invoice = self::standardInvoice();

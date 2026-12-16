@@ -7,6 +7,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A line whose VAT category is `O` (not subject to VAT) carried an item VAT rate (BT-152), `0.00`, as
+  `cbc:Percent` in UBL and `ram:RateApplicablePercent` in CII. EN 16931 rule `BR-O-05` forbids the
+  element itself, so every such document failed the CEN validation artefacts. The line rate is now
+  omitted for category `O`; the VAT breakdown (BT-119) is unchanged.
+
 ### Changed
 
 - `composer.json`: the package `homepage` now points to `https://vimatech.io/open-source/`, and the author entry carries a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.

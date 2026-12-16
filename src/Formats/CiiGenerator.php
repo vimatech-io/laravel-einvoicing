@@ -132,7 +132,9 @@ final class CiiGenerator implements FormatGenerator
         $tax = $b->child($settlement, 'ram:ApplicableTradeTax');
         $b->child($tax, 'ram:TypeCode', self::VAT_TYPE);
         $b->child($tax, 'ram:CategoryCode', $line->taxCategory);
-        $b->child($tax, 'ram:RateApplicablePercent', Decimal::percent($line->taxPercent, "{$label} (BT-152)"));
+        if ($line->carriesVatRate()) {
+            $b->child($tax, 'ram:RateApplicablePercent', Decimal::percent($line->taxPercent, "{$label} (BT-152)"));
+        }
 
         $summation = $b->child($settlement, 'ram:SpecifiedTradeSettlementLineMonetarySummation');
         $b->child($summation, 'ram:LineTotalAmount', Decimal::amount($line->lineExtensionAmount, "{$label} (BT-131)"));

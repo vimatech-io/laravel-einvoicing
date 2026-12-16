@@ -178,3 +178,13 @@ it('omits BillingReference when no preceding invoice is referenced', function ()
 
     expect($xml)->not->toContain('BillingReference');
 });
+
+it('omits the line VAT rate of an item not subject to VAT (BR-O-05)', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(InvoiceFactory::outOfScopeInvoice())->contents);
+    $xpath = new DOMXPath($dom);
+    ublNamespaces($xpath);
+
+    expect($xpath->evaluate('count(//cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:Percent)'))->toBe(0.0)
+        ->and($xpath->evaluate('string(//cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID)'))->toBe('O');
+});

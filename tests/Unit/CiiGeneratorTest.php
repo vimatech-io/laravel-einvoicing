@@ -95,3 +95,15 @@ it('omits InvoiceReferencedDocument when no preceding invoice is referenced', fu
 
     expect($xml)->not->toContain('InvoiceReferencedDocument');
 });
+
+it('omits the line VAT rate of an item not subject to VAT (BR-O-05)', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new CiiGenerator)->generate(InvoiceFactory::outOfScopeInvoice())->contents);
+    $xpath = new DOMXPath($dom);
+    ciiNamespaces($xpath);
+
+    $lineTax = '//ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax';
+
+    expect($xpath->evaluate("count({$lineTax}/ram:RateApplicablePercent)"))->toBe(0.0)
+        ->and($xpath->evaluate("string({$lineTax}/ram:CategoryCode)"))->toBe('O');
+});

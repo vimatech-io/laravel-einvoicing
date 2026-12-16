@@ -39,4 +39,10 @@ final readonly class LineItem
         public ?string $buyerItemId = null,
         public ?float $baseQuantity = null,
     ) {}
+
+    /** EN 16931 BR-O-05: a line not subject to VAT carries no rate at all, not a zero one. */
+    public function carriesVatRate(): bool
+    {
+        return $this->taxCategory !== 'O';
+    }
 }
