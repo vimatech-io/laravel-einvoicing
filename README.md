@@ -13,7 +13,7 @@
 [![License](https://img.shields.io/packagist/l/vimatech/laravel-einvoicing.svg)](https://packagist.org/packages/vimatech/laravel-einvoicing)
 
 Generate structured e-invoices **natively** (Peppol BIS Billing 3.0 UBL and EN 16931 CII) for
-Laravel 11, 12 and 13, and dispatch them through pluggable networks (Peppol access points, French PDPs), with per-country routing.
+Laravel 12 and 13, and dispatch them through pluggable networks (Peppol access points, French PDPs), with per-country routing.
 
 > **Zero third-party runtime dependencies.** Every document is built with PHP's own `ext-dom`;
 > every network call uses Laravel's own HTTP client. No `horstoeko/zugferd`, no UBL libraries,
@@ -42,7 +42,7 @@ Laravel 11, 12 and 13, and dispatch them through pluggable networks (Peppol acce
 ## Requirements
 
 - PHP 8.3+
-- Laravel 11, 12 or 13
+- Laravel 12 or 13
 - Extensions: `ext-dom`, `ext-mbstring`
 
 ## Installation
