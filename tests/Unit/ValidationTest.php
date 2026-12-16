@@ -289,7 +289,7 @@ it('reports a breakdown of a category that no line carries', function () {
         'taxBreakdowns' => [new TaxBreakdown('S', 21.0, 1250.0, 262.5), new TaxBreakdown('Z', 0.0, 0.0, 0.0)],
     ]));
 
-    expect($violations)->toBe(['BR-Z-08: the VAT breakdown declares category Z, which no line carries']);
+    expect($violations)->toBe(['BG-23: the VAT breakdown declares category Z, which no line carries']);
 });
 
 it('names the exemption rule of each category', function (string $category, string $rule) {
@@ -405,4 +405,56 @@ it('treats a blank optional value as absent', function () {
             'lines' => [new LineItem('1', 'Item', 1.0, 100.0, 100.0, 'E', 0.0)],
             'taxBreakdowns' => [new TaxBreakdown('E', 0.0, 100.0, 0.0, exemptionReason: '')],
         ])), 'BR-E-10'))->toHaveCount(1);
+});
+
+it('never inspects the metadata, which no document renders', function () {
+    $cycle = new stdClass;
+    $cycle->children = [$cycle];
+
+    $invoice = invoiceWith(['metadata' => [
+        'rate' => NAN,
+        'digest' => "\xC3\x28\x00",
+        'graph' => $cycle,
+        'tenant' => (object) ['balance' => INF, 'note' => "\x01"],
+        'draft' => new LineItem('9', "bad \x01", NAN, NAN, NAN, 'X', NAN),
+    ]]);
+
+    expect((new InvoiceValidator)->violations($invoice))->toBe([]);
+});
+
+it('keeps reporting the checks that need no arithmetic when a number is not finite', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [new LineItem('1', ' ', 1.0, NAN, 100.0, 'S', 21.0)],
+    ]));
+
+    expect(violationsMatching($violations, 'lines[0].netPrice'))->toHaveCount(1)
+        ->and(violationsMatching($violations, 'BT-153'))->toHaveCount(1)
+        ->and(violationsMatching($violations, 'BT-131'))->toBe([]);
+});
+
+it('cites BR-x-08 for an undeclared breakdown only when it carries a taxable amount', function () {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'taxBreakdowns' => [new TaxBreakdown('S', 21.0, 1250.0, 262.5), new TaxBreakdown('Z', 0.0, 50.0, 0.0)],
+    ]));
+
+    expect($violations)->toBe(['BR-Z-08: the VAT breakdown declares category Z, which no line carries']);
+});
+
+it('requires a VAT amount of exactly zero in a category that carries no VAT', function (string $category, string $rule) {
+    $violations = (new InvoiceValidator)->violations(invoiceWith([
+        'seller' => partyWith(InvoiceFactory::seller(), ['vatId' => $category === 'O' ? null : 'BE0123456789']),
+        'buyer' => partyWith(InvoiceFactory::buyer(), ['vatId' => $category === 'O' ? null : 'BE9876543210']),
+        'lines' => [new LineItem('1', 'Item', 1.0, 100.0, 100.0, $category, 0.0)],
+        'taxBreakdowns' => [new TaxBreakdown($category, 0.0, 100.0, 0.02, 'Reason')],
+    ]));
+
+    expect($violations)->toHaveCount(1)
+        ->and($violations[0])->toContain("({$rule})");
+})->with([['Z', 'BR-Z-09'], ['E', 'BR-E-09'], ['AE', 'BR-AE-09'], ['K', 'BR-IC-09'], ['G', 'BR-G-09'], ['O', 'BR-O-09']]);
+
+it('groups a rate of negative zero with zero', function () {
+    expect((new InvoiceValidator)->violations(invoiceWith([
+        'lines' => [new LineItem('1', 'Item', 1.0, 100.0, 100.0, 'L', -0.0)],
+        'taxBreakdowns' => [new TaxBreakdown('L', 0.0, 100.0, 0.0)],
+    ])))->toBe([]);
 });

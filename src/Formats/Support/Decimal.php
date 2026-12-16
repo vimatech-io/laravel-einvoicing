@@ -8,7 +8,7 @@ use Vimatech\EInvoicing\Exceptions\EInvoicingException;
 use Vimatech\EInvoicing\Exceptions\InvalidInvoice;
 
 /**
- * Deterministic decimal formatting for EN 16931 documents. A value that does
+ * @internal Deterministic decimal formatting for EN 16931 documents. A value that does
  * not fit its format is refused, never rounded into one that does.
  */
 final class Decimal

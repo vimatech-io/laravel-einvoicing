@@ -157,7 +157,7 @@ it('renders a three-decimal currency whose amounts carry no third decimal', func
 });
 
 it('validates and renders a zero-decimal currency at its own scale', function () {
-    $invoice = precisionInvoice([[3.0, 33.5, 101.0]], 10.0, 10.0, 'JPY', 0);
+    $invoice = precisionInvoice([[3.0, 33.666667, 101.0]], 10.0, 10.0, 'JPY', 0);
 
     expect($invoice->taxAmount())->toBe(10.0)
         ->and($invoice->payableAmount())->toBe(111.0);
@@ -165,7 +165,7 @@ it('validates and renders a zero-decimal currency at its own scale', function ()
     $xml = (new UblGenerator)->generate($invoice)->contents;
 
     expect(xmlValues($xml, 'PayableAmount'))->toBe(['111.00'])
-        ->and(xmlValues($xml, 'PriceAmount'))->toBe(['33.50']);
+        ->and(xmlValues($xml, 'PriceAmount'))->toBe(['33.666667']);
 });
 
 it('rounds the totals of a zero-decimal currency to whole units', function () {
@@ -267,7 +267,7 @@ it('refuses a base quantity above zero that is emitted as zero', function (float
         ->and(fn () => (new CiiGenerator)->generate($invoice))->toThrow(InvalidInvoice::class, 'BT-149');
 })->with([1e-7, 4e-7]);
 
-it('accepts a line net amount up to two minor units from quantity × price (PEPPOL-EN16931-R120)', function () {
+it('accepts a line net amount up to 0.02 from quantity × price (PEPPOL-EN16931-R120)', function () {
     expect((new InvoiceValidator)->violations(precisionInvoice([[5.0, 200.0, 1000.02]], 21.0, 210.0)))->toBe([])
         ->and(implode(' ', (new InvoiceValidator)->violations(precisionInvoice([[5.0, 200.0, 1000.03]], 21.0, 210.01))))->toContain('BT-131');
 });
@@ -275,4 +275,12 @@ it('accepts a line net amount up to two minor units from quantity × price (PEPP
 it('accepts a VAT amount up to two minor units from taxable × rate (BR-CO-17)', function () {
     expect((new InvoiceValidator)->violations(precisionInvoice([[5.0, 200.0, 1000.0]], 21.0, 210.02)))->toBe([])
         ->and(implode(' ', (new InvoiceValidator)->violations(precisionInvoice([[5.0, 200.0, 1000.0]], 21.0, 210.03))))->toContain('BR-CO-17');
+});
+
+it('allows the line net amount 0.02 whatever the currency scale (PEPPOL-EN16931-R120)', function () {
+    $yen = precisionInvoice([[3.0, 333.35, 1000.0]], 10.0, 100.0, 'JPY', 0);
+    $dinar = precisionInvoice([[1.0, 1.015, 1.0]], 10.0, 0.1, 'TND', 3);
+
+    expect(implode(' ', (new InvoiceValidator)->violations($yen)))->toContain('BT-131')
+        ->and(implode(' ', (new InvoiceValidator)->violations($dinar)))->not->toContain('BT-131');
 });
