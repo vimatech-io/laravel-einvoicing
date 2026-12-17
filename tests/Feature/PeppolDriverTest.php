@@ -161,3 +161,14 @@ it('reports an unrecognisable inbound document and still returns the others', fu
         ->and($documents[0]->messageId)->toBe('in-ubl')
         ->and($exceptions->reported[0]->messageId)->toBe('in-unknown');
 });
+
+it('refuses an inbound document that carries no message id', function (array $entry) {
+    $http = new HttpFactory;
+    $http->fake(['*/inbound' => $http->response(['documents' => [$entry]], 200)]);
+
+    expect(fn () => peppolDriver($http)->receive())->toThrow(NetworkException::class, 'no message id');
+})->with([
+    'absent' => [['document' => base64_encode('<Invoice/>'), 'format' => 'ubl']],
+    'empty' => [['id' => '', 'document' => base64_encode('<Invoice/>'), 'format' => 'ubl']],
+    'whitespace' => [['id' => " \t ", 'document' => base64_encode('<Invoice/>'), 'format' => 'ubl']],
+]);

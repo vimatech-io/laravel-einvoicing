@@ -21,17 +21,14 @@ use Vimatech\EInvoicing\Exceptions\InvalidInvoice;
  */
 final class InvoiceValidator
 {
-    /** VAT categories that must carry a positive rate. */
-    private const RATED_CATEGORIES = ['S'];
+    /** PEPPOL-EN16931-R120: 0.02 in any currency, not a number of its smallest units. */
+    private const LINE_SLACK = 0.02;
 
-    /** VAT categories that must carry a zero rate. */
-    private const UNRATED_CATEGORIES = ['Z', 'E', 'AE', 'G', 'O', 'K'];
+    /** Stricter than BR-CO-17, which allows anything under one whole unit. */
+    private const TAX_TOLERANCE_UNITS = 2;
 
-    /** VAT categories that require an exemption reason or code. */
-    private const EXEMPTION_CATEGORIES = ['E', 'AE', 'G', 'O', 'K'];
-
-    /** Rounding slack absorbed by the arithmetic checks, in units of the currency's smallest amount. */
-    private const TOLERANCE_UNITS = 2;
+    /** Binary noise on a float comparison, far below any currency's smallest unit. */
+    private const FLOAT_NOISE = 1e-6;
 
     /**
      * @throws InvalidInvoice
@@ -96,8 +93,8 @@ final class InvoiceValidator
         }
 
         if ($profile === ValidationProfile::PeppolBis
-            && $invoice->buyerReference === null
-            && $invoice->orderReference === null) {
+            && ! Text::filled($invoice->buyerReference)
+            && ! Text::filled($invoice->orderReference)) {
             $violations[] = 'PEPPOL-EN16931-R003: a buyer reference (BT-10) or a purchase order reference (BT-13) must be provided for Peppol BIS Billing 3.0';
         }
 
@@ -108,6 +105,13 @@ final class InvoiceValidator
         $this->validateParty($violations, 'Seller', $invoice->seller, $profile);
         $this->validateParty($violations, 'Buyer', $invoice->buyer, $profile);
 
+        $nonFinite = RenderedValues::nonFiniteNumbers($invoice);
+        array_push($violations, ...$nonFinite, ...RenderedValues::unrepresentableText($invoice));
+
+        if ($invoice->prepaidAmount < 0) {
+            $violations[] = "BT-113: the paid amount cannot be negative, got {$invoice->prepaidAmount}";
+        }
+
         if ($invoice->lines === []) {
             $violations[] = 'BG-25: at least one invoice line is required';
         }
@@ -117,14 +121,28 @@ final class InvoiceValidator
         }
 
         foreach ($invoice->lines as $index => $line) {
-            $this->validateLine($violations, $index, $line, $invoice->amountDecimals);
+            $this->validateLine($violations, $index, $line);
         }
 
         foreach ($invoice->taxBreakdowns as $index => $breakdown) {
-            $this->validateBreakdown($violations, $index, $breakdown, $invoice);
+            $this->validateBreakdown($violations, $index, $breakdown);
         }
 
-        $this->validateTotals($violations, $invoice);
+        $this->validateVatIdentifiers($violations, $invoice);
+
+        if ($nonFinite !== []) {
+            return $violations;
+        }
+
+        foreach ($invoice->lines as $index => $line) {
+            $this->validateLineAmount($violations, $index, $line);
+        }
+
+        foreach ($invoice->taxBreakdowns as $index => $breakdown) {
+            $this->validateBreakdownAmounts($violations, $index, $breakdown, $invoice->amountDecimals);
+        }
+
+        $this->validateBreakdownCoverage($violations, $invoice);
 
         return $violations;
     }
@@ -150,9 +168,9 @@ final class InvoiceValidator
     /**
      * @param  list<string>  $violations
      */
-    private function validateLine(array &$violations, int $index, LineItem $line, int $decimals): void
+    private function validateLine(array &$violations, int $index, LineItem $line): void
     {
-        $position = $line->id !== '' ? $line->id : (string) ($index + 1);
+        $position = self::position($index, $line);
 
         if (trim($line->id) === '') {
             $violations[] = "Line {$position} (BT-126): a line identifier is required";
@@ -164,25 +182,50 @@ final class InvoiceValidator
 
         if ($line->taxCategory === '') {
             $violations[] = "Line {$position} (BT-151): a VAT category code is required";
+        } elseif (VatCategory::tryFrom($line->taxCategory) === null) {
+            $violations[] = "Line {$position} (BR-CL-18): ".self::unknownCategory($line->taxCategory);
         }
 
         if ($line->taxPercent < 0) {
             $violations[] = "Line {$position} (BT-152): the VAT rate cannot be negative";
         }
 
-        $expected = round($line->quantity * $line->netPrice, $decimals);
-        if (abs($expected - round($line->lineExtensionAmount, $decimals)) > self::tolerance($decimals)) {
-            $violations[] = "Line {$position} (BT-131): net amount {$line->lineExtensionAmount} does not match quantity × price ({$expected})";
+        $rateViolation = self::lineRateViolation(VatCategory::tryFrom($line->taxCategory), $line->taxPercent);
+        if ($rateViolation !== null) {
+            $violations[] = "Line {$position} {$rateViolation}";
+        }
+
+        if ($line->netPrice < 0) {
+            $violations[] = "Line {$position} (BR-27): the item net price (BT-146) cannot be negative, got {$line->netPrice}; carry the sign on the quantity (BT-129)";
         }
     }
 
     /**
      * @param  list<string>  $violations
      */
-    private function validateBreakdown(array &$violations, int $index, TaxBreakdown $breakdown, CanonicalInvoice $invoice): void
+    private function validateLineAmount(array &$violations, int $index, LineItem $line): void
+    {
+        $position = self::position($index, $line);
+        $baseQuantity = (float) Decimal::quantity($line->baseQuantity ?? 1.0);
+        if ($baseQuantity <= 0) {
+            $violations[] = "Line {$position} (BT-149): the price base quantity must be greater than zero at the six decimals it is emitted with, got {$line->baseQuantity}";
+
+            return;
+        }
+
+        $expected = (float) Decimal::quantity($line->quantity) * $line->netPrice / $baseQuantity;
+        if (abs($line->lineExtensionAmount - $expected) > self::LINE_SLACK + self::FLOAT_NOISE) {
+            $violations[] = "Line {$position} (BT-131): net amount {$line->lineExtensionAmount} does not match quantity × price ÷ base quantity (".round($expected, 6).')';
+        }
+    }
+
+    /**
+     * @param  list<string>  $violations
+     */
+    private function validateBreakdown(array &$violations, int $index, TaxBreakdown $breakdown): void
     {
         $category = $breakdown->category;
-        $label = 'VAT breakdown #'.($index + 1)." ({$category})";
+        $label = self::label($index, $breakdown);
 
         if ($category === '') {
             $violations[] = "{$label}: a VAT category code is required";
@@ -190,54 +233,185 @@ final class InvoiceValidator
             return;
         }
 
-        if (in_array($category, self::RATED_CATEGORIES, true) && $breakdown->percent <= 0) {
-            $violations[] = "{$label} (BR-S-05): standard-rated VAT requires a rate greater than zero";
+        $vatCategory = VatCategory::tryFrom($category);
+
+        if ($vatCategory === null) {
+            $violations[] = "{$label} (BR-CL-17): ".self::unknownCategory($category);
         }
 
-        if (in_array($category, self::UNRATED_CATEGORIES, true) && $breakdown->percent !== 0.0) {
-            $violations[] = "{$label}: category {$category} requires a zero VAT rate";
+        if ($vatCategory?->requiresPositiveRate() === true && $breakdown->percent <= 0) {
+            $violations[] = "{$label} (BT-119): category {$category} requires a VAT rate greater than zero";
         }
 
-        if (in_array($category, self::EXEMPTION_CATEGORIES, true)
-            && $breakdown->exemptionReason === null
-            && $breakdown->exemptionReasonCode === null) {
-            $violations[] = "{$label}: an exemption reason or reason code is required";
+        if ($vatCategory?->requiresZeroRate() === true && $breakdown->percent !== 0.0) {
+            $violations[] = "{$label} (BT-119): category {$category} requires a zero VAT rate";
         }
 
-        if (in_array($category, self::RATED_CATEGORIES, true)
-            && ! $invoice->seller->hasVatId()) {
-            $violations[] = 'BR-S-02: the seller VAT identifier (BT-31) is required when standard-rated VAT is applied';
+        if ($vatCategory?->requiresExemptionReason() === true
+            && ! Text::filled($breakdown->exemptionReason)
+            && ! Text::filled($breakdown->exemptionReasonCode)) {
+            $violations[] = "{$label} ({$vatCategory->rule('10')}): an exemption reason or reason code is required";
         }
 
-        $decimals = $invoice->amountDecimals;
-        $expectedTax = round($breakdown->taxableAmount * $breakdown->percent / 100, $decimals);
-        if (abs($expectedTax - round($breakdown->taxAmount, $decimals)) > self::tolerance($decimals)) {
-            $violations[] = "{$label} (BR-CO-17): VAT amount {$breakdown->taxAmount} does not match taxable {$breakdown->taxableAmount} × {$breakdown->percent}% ({$expectedTax})";
+    }
+
+    /**
+     * @param  list<string>  $violations
+     */
+    private function validateBreakdownAmounts(array &$violations, int $index, TaxBreakdown $breakdown, int $decimals): void
+    {
+        $label = self::label($index, $breakdown);
+        $vatCategory = VatCategory::tryFrom($breakdown->category);
+
+        if ($vatCategory?->requiresZeroRate() === true) {
+            if (self::minorUnits($breakdown->taxAmount, $decimals) !== 0) {
+                $violations[] = "{$label} ({$vatCategory->rule('09')}): category {$breakdown->category} carries no VAT, so its VAT amount must be 0, got {$breakdown->taxAmount}";
+            }
+
+            return;
+        }
+
+        $expectedTax = $breakdown->taxableAmount * $breakdown->percent / 100;
+        if (abs(self::minorUnits($breakdown->taxAmount, $decimals) - self::minorUnits($expectedTax, $decimals)) > self::TAX_TOLERANCE_UNITS) {
+            $violations[] = "{$label} (BR-CO-17): VAT amount {$breakdown->taxAmount} does not match taxable {$breakdown->taxableAmount} × {$breakdown->percent}% (".round($expectedTax, $decimals).')';
         }
     }
 
     /**
      * @param  list<string>  $violations
      */
-    private function validateTotals(array &$violations, CanonicalInvoice $invoice): void
+    private function validateVatIdentifiers(array &$violations, CanonicalInvoice $invoice): void
+    {
+        $categories = array_values(array_unique(array_map(
+            static fn (LineItem|TaxBreakdown $item): string => $item instanceof LineItem ? $item->taxCategory : $item->category,
+            [...$invoice->lines, ...$invoice->taxBreakdowns],
+        )));
+        $lineCategories = array_map(static fn (LineItem $line): ?VatCategory => VatCategory::tryFrom($line->taxCategory), $invoice->lines);
+        $seller = $invoice->seller;
+        $buyer = $invoice->buyer;
+
+        if (in_array(VatCategory::NotSubjectToVat->value, $categories, true) && count($categories) > 1) {
+            $others = implode(', ', array_diff($categories, [VatCategory::NotSubjectToVat->value]));
+            $violations[] = "BR-O-11, BR-O-12: an invoice in category O (not subject to VAT) carries no other VAT category, found {$others}; issue them on separate invoices";
+
+            return;
+        }
+
+        if (in_array(VatCategory::NotSubjectToVat, $lineCategories, true) && ($seller->hasVatId() || $buyer->hasVatId())) {
+            $violations[] = 'BR-O-02: an invoice not subject to VAT carries no VAT identifier; remove the seller (BT-31) and buyer (BT-48) VAT identifiers';
+        }
+
+        if (in_array(VatCategory::StandardRated, $lineCategories, true) && ! $seller->hasVatId()) {
+            $violations[] = 'BR-S-02: the seller VAT identifier (BT-31) is required when standard-rated VAT is applied';
+        }
+
+        if (in_array(VatCategory::ReverseCharge, $lineCategories, true)
+            && (! $seller->hasVatId() || (! $buyer->hasVatId() && ! Text::filled($buyer->legalRegistrationId)))) {
+            $violations[] = 'BR-AE-02: reverse charge requires the seller VAT identifier (BT-31), and the buyer VAT identifier (BT-48) or legal registration identifier (BT-47)';
+        }
+    }
+
+    private static function lineRateViolation(?VatCategory $category, float $percent): ?string
+    {
+        return match (true) {
+            $category === VatCategory::NotSubjectToVat && $percent !== 0.0 => "({$category->rule('05')}): a line not subject to VAT carries no VAT rate, so its rate of {$percent}% cannot be emitted; set it to 0",
+            $category?->requiresZeroRate() === true && $percent !== 0.0 => "({$category->rule('05')}): category {$category->value} requires a zero VAT rate (BT-152)",
+            default => null,
+        };
+    }
+
+    /**
+     * Lines are grouped as EN 16931 groups them, so a cause already reported on the line (a wrong
+     * rate in a zero-rated category) is not reported again here.
+     *
+     * @param  list<string>  $violations
+     */
+    private function validateBreakdownCoverage(array &$violations, CanonicalInvoice $invoice): void
     {
         if ($invoice->lines === [] || $invoice->taxBreakdowns === []) {
             return;
         }
 
-        $lineSum = $invoice->lineExtensionAmount();
-        $taxableSum = round(array_sum(array_map(
-            static fn (TaxBreakdown $tax): float => $tax->taxableAmount,
-            $invoice->taxBreakdowns,
-        )), $invoice->amountDecimals);
+        $decimals = $invoice->amountDecimals;
 
-        if (abs($lineSum - $taxableSum) > self::tolerance($invoice->amountDecimals)) {
-            $violations[] = "BR-CO-10: the sum of line net amounts ({$lineSum}) must equal the sum of VAT taxable amounts ({$taxableSum})";
+        /** @var array<string, array<string, int>> $lineSums category => rate => sum of line net amounts, in minor units */
+        $lineSums = [];
+        foreach ($invoice->lines as $line) {
+            $rate = self::groupRate($line->taxCategory, $line->taxPercent);
+            $lineSums[$line->taxCategory][$rate] = ($lineSums[$line->taxCategory][$rate] ?? 0) + self::minorUnits($line->lineExtensionAmount, $decimals);
+        }
+
+        /** @var array<string, array<string, bool>> $declared category => rate => whether a taxable amount is declared */
+        $declared = [];
+        foreach ($invoice->taxBreakdowns as $index => $breakdown) {
+            $category = $breakdown->category;
+            $rate = self::groupRate($category, $breakdown->percent);
+            $declared[$category][$rate] = ($declared[$category][$rate] ?? false) || self::minorUnits($breakdown->taxableAmount, $decimals) !== 0;
+
+            if (! isset($lineSums[$category][$rate])) {
+                continue;
+            }
+
+            if (self::minorUnits($breakdown->taxableAmount, $decimals) !== $lineSums[$category][$rate]) {
+                $expected = $lineSums[$category][$rate] / 10 ** $decimals;
+                $violations[] = 'VAT breakdown #'.($index + 1).' ('.self::rule($category, '08')."): taxable amount {$breakdown->taxableAmount} does not equal the sum of the line net amounts in category ".self::describe($category, $rate)." ({$expected})";
+            }
+        }
+
+        foreach (array_unique([...array_keys($lineSums), ...array_keys($declared)]) as $category) {
+            $category = (string) $category;
+            $lineRates = array_keys(array_diff_key($lineSums[$category] ?? [], $declared[$category] ?? []));
+            $undeclared = array_diff_key($declared[$category] ?? [], $lineSums[$category] ?? []);
+            $declaredRates = array_keys($undeclared);
+
+            $violation = match (true) {
+                $lineRates !== [] && ! isset($declared[$category]) => self::rule($category, '01').': lines in category '.self::describe($category, ...$lineRates).' have no VAT breakdown (BG-23) of that category',
+                $lineRates !== [] && $declaredRates !== [] => self::rule($category, '08').': lines in category '.self::describe($category, ...$lineRates).' are declared in the VAT breakdown at '.self::describe($category, ...$declaredRates),
+                $lineRates !== [] => self::rule($category, '08').': lines in category '.self::describe($category, ...$lineRates).' have no VAT breakdown (BG-23) at that rate',
+                $declaredRates !== [] => (in_array(true, $undeclared, true) ? self::rule($category, '08') : 'BG-23').': the VAT breakdown declares category '.self::describe($category, ...$declaredRates).', which no line carries',
+                default => null,
+            };
+
+            if ($violation !== null) {
+                $violations[] = $violation;
+            }
         }
     }
 
-    private static function tolerance(int $decimals): float
+    private static function groupRate(string $category, float $percent): string
     {
-        return self::TOLERANCE_UNITS / 10 ** $decimals;
+        return VatCategory::tryFrom($category)?->requiresZeroRate() === true
+            ? 'any'
+            : (string) (round($percent, Decimal::PERCENT_DECIMALS) + 0.0);
+    }
+
+    private static function position(int $index, LineItem $line): string
+    {
+        return $line->id !== '' ? $line->id : (string) ($index + 1);
+    }
+
+    private static function label(int $index, TaxBreakdown $breakdown): string
+    {
+        return 'VAT breakdown #'.($index + 1)." ({$breakdown->category})";
+    }
+
+    private static function describe(string $category, int|string ...$rates): string
+    {
+        return $rates === ['any'] ? $category : $category.' at '.implode('%, ', $rates).'%';
+    }
+
+    private static function rule(string $category, string $number): string
+    {
+        return VatCategory::tryFrom($category)?->rule($number) ?? 'BG-23';
+    }
+
+    private static function minorUnits(float $amount, int $decimals): int
+    {
+        return (int) round($amount * 10 ** $decimals);
+    }
+
+    private static function unknownCategory(string $code): string
+    {
+        return "\"{$code}\" is not a VAT category code EN 16931 accepts (".implode(', ', VatCategory::codes()).')';
     }
 }

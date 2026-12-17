@@ -1,8 +1,8 @@
 # Contributing
 
-Thank you for considering contributing to Laravel E-Invoicing!
+Thank you for considering a contribution to Laravel E-Invoicing.
 
-## Development Setup
+## Development setup
 
 ```bash
 git clone https://github.com/vimatech-io/laravel-einvoicing.git
@@ -10,31 +10,23 @@ cd laravel-einvoicing
 composer install
 ```
 
-## Running Tests
+## Checks
+
+Run all three before you open a pull request:
 
 ```bash
-composer test
+composer test      # tests
+composer analyse   # static analysis
+composer format    # code style
 ```
 
-## Code Style
+## Pull requests
 
-```bash
-composer format
-```
+- Fork the repository and create a feature branch.
+- Add tests for new behaviour.
+- Make sure the tests pass and PHPStan is clean.
+- Open the pull request against `main`.
 
-## Static Analysis
+## Security vulnerabilities
 
-```bash
-composer analyse
-```
-
-## Pull Requests
-
-- Fork the repo, create a feature branch
-- Add tests for new features
-- Ensure all tests pass and PHPStan is clean
-- Submit a PR against `main`
-
-## Security Vulnerabilities
-
-Please report security issues to hello@adelzemzemi.com directly.
+Do not open a public issue. Email hello@adelzemzemi.com directly.

@@ -10,7 +10,7 @@ use Throwable;
  * Thrown when a network driver fails to reach its remote partner, or when the
  * partner returns something the driver cannot use.
  */
-final class NetworkException extends EInvoicingException
+class NetworkException extends EInvoicingException
 {
     public static function unknownDriver(string $key): self
     {

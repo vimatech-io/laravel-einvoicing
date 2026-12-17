@@ -84,6 +84,16 @@ final class DomBuilder
         return $element;
     }
 
+    /**
+     * @param  array<string, scalar>  $attributes
+     */
+    public function optionalChild(DOMElement $parent, string $qualifiedName, ?string $value, array $attributes = []): void
+    {
+        if (Text::filled($value)) {
+            $this->child($parent, $qualifiedName, $value, $attributes);
+        }
+    }
+
     public function toXml(): string
     {
         $xml = $this->dom->saveXML();

@@ -8,7 +8,9 @@ use Closure;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
+use stdClass;
 use Throwable;
 use Vimatech\EInvoicing\Contracts\EInvoiceNetwork;
 use Vimatech\EInvoicing\Dtos\InboundDocument;
@@ -17,6 +19,8 @@ use Vimatech\EInvoicing\Enums\LifecycleStatus;
 use Vimatech\EInvoicing\Exceptions\EInvoicingException;
 use Vimatech\EInvoicing\Exceptions\InvalidDriverConfig;
 use Vimatech\EInvoicing\Exceptions\NetworkException;
+use Vimatech\EInvoicing\Exceptions\RequestRefused;
+use Vimatech\EInvoicing\Exceptions\UnreadableResponse;
 use Vimatech\EInvoicing\Exceptions\UnrecognisedInboundDocument;
 use Vimatech\EInvoicing\Formats\CiiGenerator;
 use Vimatech\EInvoicing\Formats\Support\Xml;
@@ -99,22 +103,96 @@ abstract class AbstractHttpDriver implements EInvoiceNetwork
     }
 
     /**
+     * For a read. An empty body reads as nothing to report; a body that is not JSON is refused.
+     *
+     * @param  Closure(): Response  $exchange
+     *
+     * @throws RequestRefused
+     * @throws UnreadableResponse
+     * @throws NetworkException
+     */
+    protected function exchange(Closure $exchange): Response
+    {
+        $response = $this->answer($exchange);
+
+        if (trim($response->body()) !== '' && ! is_array($response->json())) {
+            throw UnreadableResponse::afterRead($this->key, $response->status(), $response->body());
+        }
+
+        return $response;
+    }
+
+    /**
+     * For a submission. An empty body is an acceptance without details (often HTTP 202); a body
+     * that is not a JSON object leaves the outcome unknown and is refused.
+     *
+     * @param  Closure(): Response  $exchange
+     *
+     * @throws RequestRefused
+     * @throws UnreadableResponse
+     * @throws NetworkException
+     */
+    protected function exchangeSubmission(Closure $exchange): Response
+    {
+        $response = $this->answer($exchange);
+
+        if (trim($response->body()) !== '' && ! $response->object() instanceof stdClass) {
+            throw UnreadableResponse::afterSubmission($this->key, $response->status(), $response->body());
+        }
+
+        return $response;
+    }
+
+    /**
      * A misconfiguration raised while building the request is not a transport
      * failure and must not be presented as one; retrying it never succeeds.
      *
      * @param  Closure(): Response  $exchange
      *
+     * @throws RequestRefused
      * @throws NetworkException
      */
-    protected function exchange(Closure $exchange): Response
+    private function answer(Closure $exchange): Response
     {
         try {
             return $exchange()->throw();
         } catch (EInvoicingException $e) {
             throw $e;
+        } catch (RequestException $e) {
+            $status = $e->response->status();
+
+            if ($status === 400 || $status === 422) {
+                $payload = $this->payload($e->response);
+
+                throw new RequestRefused($this->key, $status, $this->partnerReason($payload), $payload, $e);
+            }
+
+            throw NetworkException::transport($this->key, $e->getMessage(), $e);
         } catch (Throwable $e) {
             throw NetworkException::transport($this->key, $e->getMessage(), $e);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    protected function partnerReason(array $payload): ?string
+    {
+        return $this->stringOrNull($payload['reason'] ?? null);
+    }
+
+    /**
+     * @throws NetworkException
+     */
+    protected function requiredInboundMessageId(mixed $value): string
+    {
+        $messageId = $this->stringOrNull($value);
+
+        if ($messageId === null || trim($messageId) === '') {
+            throw NetworkException::malformedInbound($this->key, '', 'it carries no message id, so it cannot be told apart from any other document');
+        }
+
+        return $messageId;
     }
 
     /**

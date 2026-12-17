@@ -29,7 +29,7 @@ final class PeppolDriver extends AbstractHttpDriver
 {
     public function send(GeneratedDocument $document, CanonicalInvoice $invoice): DispatchResult
     {
-        $response = $this->exchange(fn () => $this->request()->post($this->config->path('send', '/documents'), [
+        $response = $this->exchangeSubmission(fn () => $this->request()->post($this->config->path('send', '/documents'), [
             'format' => $document->format->value,
             'profile' => $document->profile,
             'sender' => $this->peppolAddress($invoice->seller),
@@ -46,7 +46,7 @@ final class PeppolDriver extends AbstractHttpDriver
             network: $this->key,
             messageId: $this->stringOrNull($payload['id'] ?? $payload['messageId'] ?? null),
             transmissionId: $this->stringOrNull($payload['transmissionId'] ?? null),
-            reason: $this->stringOrNull($payload['reason'] ?? null),
+            reason: $this->partnerReason($payload),
             occurredAt: new DateTimeImmutable,
             raw: $payload,
         );
@@ -64,7 +64,7 @@ final class PeppolDriver extends AbstractHttpDriver
             network: $this->key,
             messageId: $messageId,
             transmissionId: $this->stringOrNull($payload['transmissionId'] ?? null),
-            reason: $this->stringOrNull($payload['reason'] ?? null),
+            reason: $this->partnerReason($payload),
             occurredAt: new DateTimeImmutable,
             raw: $payload,
         );
@@ -106,7 +106,7 @@ final class PeppolDriver extends AbstractHttpDriver
      */
     private function toInbound(array $item): InboundDocument
     {
-        $messageId = $this->stringOrNull($item['id'] ?? $item['messageId'] ?? null) ?? '';
+        $messageId = $this->requiredInboundMessageId($item['id'] ?? $item['messageId'] ?? null);
         $contents = $this->decodeInbound($item['document'] ?? null, $messageId);
 
         return new InboundDocument(

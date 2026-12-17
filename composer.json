@@ -1,6 +1,6 @@
 {
     "name": "vimatech/laravel-einvoicing",
-    "description": "Native Peppol BIS 3.0 (UBL) and EN 16931 (CII) e-invoice generation and dispatch for Laravel. Zero third-party runtime dependencies.",
+    "description": "Generate Peppol BIS 3.0 (UBL) and EN 16931 (CII) e-invoices in Laravel and send them through Peppol or a French PDP. No third-party runtime dependencies.",
     "keywords": [
         "laravel",
         "einvoicing",
@@ -29,14 +29,15 @@
         "php": "^8.3",
         "ext-dom": "*",
         "ext-mbstring": "*",
-        "illuminate/support": "^11.0 || ^12.0 || ^13.0",
-        "illuminate/contracts": "^11.0 || ^12.0 || ^13.0",
-        "illuminate/http": "^11.0 || ^12.0 || ^13.0"
+        "illuminate/support": "^12.0 || ^13.0",
+        "illuminate/contracts": "^12.0 || ^13.0",
+        "illuminate/http": "^12.0 || ^13.0"
     },
     "require-dev": {
-        "orchestra/testbench": "^9.0 || ^10.0 || ^11.0",
+        "orchestra/testbench": "^10.0 || ^11.0",
         "pestphp/pest": "^3.0 || ^4.0",
-        "larastan/larastan": "^3.0",
+        "phpstan/phpstan": "^2.4",
+        "larastan/larastan": "^3.16",
         "laravel/pint": "^1.18"
     },
     "autoload": {

@@ -101,6 +101,72 @@ final class InvoiceFactory
         );
     }
 
+    public static function outOfScopeInvoice(): CanonicalInvoice
+    {
+        $withoutVatId = static fn (Party $party): Party => new Party(...array_merge(get_object_vars($party), ['vatId' => null]));
+
+        return new CanonicalInvoice(
+            number: 'INV-2024-0002',
+            issueDate: new DateTimeImmutable('2024-01-15'),
+            currency: 'EUR',
+            seller: $withoutVatId(self::seller()),
+            buyer: $withoutVatId(self::buyer()),
+            lines: [
+                new LineItem(
+                    id: '1',
+                    name: 'Disbursement',
+                    quantity: 1.0,
+                    netPrice: 100.0,
+                    lineExtensionAmount: 100.0,
+                    taxCategory: 'O',
+                    taxPercent: 0.0,
+                ),
+            ],
+            taxBreakdowns: [
+                new TaxBreakdown(
+                    category: 'O',
+                    percent: 0.0,
+                    taxableAmount: 100.0,
+                    taxAmount: 0.0,
+                    exemptionReason: 'Not subject to VAT',
+                ),
+            ],
+            buyerReference: 'PO-98765',
+        );
+    }
+
+    public static function blankOptionalTextInvoice(): CanonicalInvoice
+    {
+        $invoice = self::standardInvoice();
+        $blank = static fn (Party $party): Party => new Party(...array_merge(get_object_vars($party), [
+            'legalRegistrationId' => '', 'legalRegistrationScheme' => '',
+            'tradingName' => '', 'street' => ' ', 'additionalStreet' => '', 'city' => '', 'postalZone' => '',
+            'countrySubdivision' => '', 'contactName' => '', 'contactPhone' => ' ', 'contactEmail' => '',
+        ]));
+        $line = $invoice->lines[0];
+
+        return new CanonicalInvoice(...array_merge(get_object_vars($invoice), [
+            'seller' => $blank($invoice->seller),
+            'buyer' => $blank($invoice->buyer),
+            'lines' => [new LineItem(...array_merge(get_object_vars($line), ['description' => '', 'sellerItemId' => ' ', 'buyerItemId' => ''])), $invoice->lines[1]],
+            'orderReference' => ' ',
+            'note' => ' ',
+            'paymentReference' => '',
+            'payeeBic' => '',
+        ]));
+    }
+
+    public static function describedInvoice(): CanonicalInvoice
+    {
+        $invoice = self::standardInvoice();
+        $line = $invoice->lines[0];
+
+        return new CanonicalInvoice(...array_merge(get_object_vars($invoice), [
+            'seller' => new Party(...array_merge(get_object_vars(self::seller()), ['tradingName' => 'Supplier Shop', 'countrySubdivision' => 'Brussels-Capital'])),
+            'lines' => [new LineItem(...array_merge(get_object_vars($line), ['buyerItemId' => 'BUYER-7'])), $invoice->lines[1]],
+        ]));
+    }
+
     public static function creditNote(): CanonicalInvoice
     {
         $invoice = self::standardInvoice();

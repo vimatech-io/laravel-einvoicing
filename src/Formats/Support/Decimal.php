@@ -8,7 +8,7 @@ use Vimatech\EInvoicing\Exceptions\EInvoicingException;
 use Vimatech\EInvoicing\Exceptions\InvalidInvoice;
 
 /**
- * Deterministic decimal formatting for EN 16931 documents. A value that does
+ * @internal Deterministic decimal formatting for EN 16931 documents. A value that does
  * not fit its format is refused, never rounded into one that does.
  */
 final class Decimal
@@ -16,9 +16,11 @@ final class Decimal
     /** BR-DEC-*: every amount carries at most two fraction digits. */
     private const AMOUNT_DECIMALS = 2;
 
-    private const PERCENT_DECIMALS = 4;
+    public const PERCENT_DECIMALS = 4;
 
     private const UNIT_PRICE_DECIMALS = 6;
+
+    private const QUANTITY_DECIMALS = 6;
 
     /**
      * Relative gap under which a float is taken to be the decimal it was built
@@ -43,10 +45,13 @@ final class Decimal
         return self::trimmed(self::exact($value, self::UNIT_PRICE_DECIMALS, $term, 'a unit price is rendered with at most 6 decimals'), self::UNIT_PRICE_DECIMALS);
     }
 
-    /** Quantities: up to four fraction digits, trailing zeros trimmed. */
+    /**
+     * Rounded, not refused, beyond six decimals: a prorated 1/3 has no exact form. The validator
+     * checks the line net amount against this rendering, so a rounding that changes it is refused.
+     */
     public static function quantity(float $value): string
     {
-        $formatted = rtrim(number_format(round(self::finite($value, 'quantity'), 4), 4, '.', ''), '0');
+        $formatted = rtrim(number_format(round(self::finite($value, 'quantity'), self::QUANTITY_DECIMALS), self::QUANTITY_DECIMALS, '.', ''), '0');
 
         if (str_ends_with($formatted, '.')) {
             $formatted .= '00';

@@ -7,9 +7,248 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-17
+
+### Upgrading
+
+**Breaking: Laravel 11 is no longer supported.** An application on Laravel 11
+resolves to the last release that declared it.
+
+**Stricter validation.** Each change below makes an invoice that generated on 2.4 raise
+`InvalidInvoice` (or a dispatch raise a `NetworkException`). Details are under Fixed.
+
+- Lines and VAT breakdowns must agree per category and rate. A breakdown's taxable amount must equal
+  its lines exactly: a 0.01 gap is refused.
+- The line net amount may differ from quantity × price ÷ base quantity by 0.02, in any currency. In a
+  zero-decimal currency this is stricter than before: a yen line of 3 × 33.50 stated as 101 is
+  refused. The price is also now divided by the base quantity: 200 items at 5.00 per 100 with a line
+  of 1000.00 is refused.
+- A breakdown in a category that carries no VAT (`Z`, `E`, `AE`, `K`, `G`, `O`) must have a VAT amount
+  of exactly 0.
+- Text with control characters or invalid UTF-8 is refused, naming the field. A blank optional value
+  now counts as absent and no longer satisfies a rule that requires it.
+- These are refused: reverse charge without the identifiers `BR-AE-02` requires, a VAT identifier on
+  an invoice not subject to VAT, category `O` mixed with another category, a negative item price, a
+  negative paid amount and an unknown VAT category code.
+
+**Configuration and inbound documents.**
+
+- An inbound document without a message id now stops `receive()`.
+- An invalid `default_format`, or a routing entry that is not a string, raises `EInvoicingException`.
+
+**Error handling.** Catch `RequestRefused` and `UnreadableResponse` before `NetworkException`. Both
+extend it, so a retry loop on `NetworkException` alone would resend a refused invoice, or one the
+partner may have accepted.
+
+- `RequestRefused`: fix the invoice, do not retry.
+- `UnreadableResponse`: reconcile with the partner, do not resend.
+- Cap the attempts of any retry loop. HTTP 401, 403, 404 and 409 are transport failures that do not
+  succeed on a retry until something else changes.
+
+### Rendering changes
+
+Regenerating a stored invoice can now produce different bytes from the ones you issued. To send again
+what you issued, transmit the stored document (`GeneratedDocument::fromStored()`, then `transmit()`)
+instead of rendering the invoice anew.
+
+- CII: the electronic address (BT-34, BT-49) is the party's endpoint and scheme. The contact email no
+  longer appears in `ram:URIUniversalCommunication` with the scheme `EM`. The contact name, telephone
+  and email go in `ram:DefinedTradeContact`.
+- CII: `ram:BasisQuantity`, `ram:CountrySubDivisionName`, `ram:TradingBusinessName`,
+  `ram:PayeeSpecifiedCreditorFinancialInstitution/ram:BICID` and `ram:BuyerAssignedID` are emitted
+  when the model carries them.
+- UBL credit notes with a due date carry it in `cac:PaymentMeans/cbc:PaymentDueDate` and in
+  `cac:PaymentTerms/cbc:Note`.
+- UBL items with both identifiers emit `cac:BuyersItemIdentification` before
+  `cac:SellersItemIdentification`.
+- A line in category `O` carries no line VAT rate.
+- Quantities and base quantities with 5 or 6 decimals keep them. They used to be rounded to 4.
+- Blank optional strings emit no element.
+
+### Removed
+
+- **Laravel 11 support.** Laravel 11 stopped receiving security fixes on 12 March 2026. Advisories
+  published for the framework on 9 December 2026 cover every 11.x release, with no fix to come.
+  Composer 2.11 refuses to install any of them unless advisory blocking is turned off. An application
+  on Laravel 11 resolves to the last release that declared it. Supported versions are now PHP 8.3 to
+  8.5 and Laravel 12 and 13.
+
+### Added
+
+- `Vimatech\EInvoicing\Exceptions\RequestRefused`, extending `NetworkException`. It carries the
+  `network`, the HTTP `status`, the partner's `reason` and the decoded `payload`. Code that catches
+  `NetworkException` keeps catching it.
+- `Vimatech\EInvoicing\Exceptions\UnreadableResponse`, extending `NetworkException`. It carries the
+  `network`, the HTTP `status` and the raw `body`. After a submission the partner may have accepted
+  the document: reconcile with it, do not resend.
+- `AbstractHttpDriver::partnerReason()` reads the reason from a partner payload. Override it in a
+  driver whose partner uses another key.
+- `AbstractHttpDriver::exchangeSubmission()` is the counterpart of `exchange()` for a request that
+  submits a document.
+- `AbstractHttpDriver::requiredInboundMessageId()` refuses an inbound document without an id.
+
 ### Changed
 
-- `composer.json`: the package `homepage` now points to `https://vimatech.io/open-source/`, and the author entry carries a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.
+- `NetworkException` is no longer `final`, so `RequestRefused` can extend it.
+- `Formats\Support\Decimal` is marked `@internal`, like the rest of that namespace. It formats values
+  for the generators and is not public API.
+- The README now says that the configuration is copied when the package is first resolved and that
+  each driver is cached per key. Credentials changed at runtime (per tenant, for example) are not
+  used, even after `NetworkManager::forget()`. Documentation only, no behaviour change.
+- `composer.json`: the package `homepage` is now `https://vimatech.io/open-source/`, and the author
+  entry has a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.
+
+### Fixed
+
+#### VAT and line arithmetic
+
+- **Lines and VAT breakdowns are compared per category and rate.** The validator used to compare them
+  only through their grand totals (`BR-CO-10`). A line at 20 % under a breakdown at 10 %, or a
+  zero-rated line under a standard-rated breakdown, produced a document whose VAT did not match its
+  lines. Now:
+  - every line must be covered by a breakdown of the same category and rate (`BR-S-01`, `BR-Z-01` and
+    the equivalents for the other categories);
+  - each breakdown's taxable amount must equal the sum of the line net amounts at its category and
+    rate exactly, to the currency's smallest unit (`BR-S-08`, `BR-Z-08`, ...);
+  - a line in category `Z`, `E`, `AE`, `G`, `K` or `O` must carry a zero rate (`BR-Z-05`, ...);
+  - the grand-total comparison is removed. It allowed 0.02 of difference and let a 0.01 gap through,
+    although the CII binding of `BR-S-08` refuses it.
+
+  **Behaviour change:** an invoice whose lines and breakdowns disagree, and which generated until now,
+  raises `InvalidInvoice` naming the category, the rate and the amounts. The artefacts do not all
+  refuse such a document: the UBL binding of `BR-S-08` and the CII binding of `BR-E-08` accept a
+  taxable gap under one unit. A UBL invoice whose standard-rated breakdown is 0.01 away from its
+  lines, accepted there, is refused here.
+- **The tolerance no longer depends on binary floats.** The checks compared floats against 0.02, so
+  the result at the boundary varied: a VAT amount 0.02 away was refused while a line net amount 0.02
+  away was accepted. Now the VAT amount (`BR-CO-17`) compares in the currency's smallest units: two
+  units of difference are accepted, three refused. The line net amount allows 0.02 in any currency, as
+  `PEPPOL-EN16931-R120` states, instead of two smallest units. **Behaviour change:** in a zero-decimal
+  currency a line may no longer differ by up to 2 whole units (3 × 33.50 yen stated as 101 is
+  refused). In a three-decimal currency the allowance widens from 0.002 to 0.02.
+- **The price base quantity (BT-149) is part of the line check.** 200 items at 5.00 per 100 with a
+  line net amount of 10.00 was refused as not matching 1000.00. The price is now divided by the base
+  quantity as emitted, as EN 16931 defines the line net amount.
+  - **Behaviour change:** the inverse case, the same line stated as 1000.00, validated until now and
+    is refused.
+  - CII documents did not carry the base quantity, so a receiver read the price as per unit. It is
+    now emitted as `ram:BasisQuantity`.
+  - A base quantity that is not greater than zero at the six decimals it is emitted with is refused
+    (`PEPPOL-EN16931-R121`). A value such as `0.0000004`, above zero but emitted as `0.00`, used to
+    raise `DivisionByZeroError` from `violations()` and both generators.
+- **Quantities (BT-129) and base quantities (BT-149) are no longer rounded to four decimals.** The line
+  check used the unrounded value, so a prorated quantity of 1/3 at 3000.00 passed validation as
+  1000.00 and was emitted as `0.3333`, which a receiver computes as 999.90 (`PEPPOL-EN16931-R120`). A
+  quantity of 0.00004 was emitted as `0.00`. Quantities are now emitted with up to six decimals, and
+  the line net amount (BT-131) is checked against the quantity as emitted: a rounding that changes the
+  line is refused, not shipped. Quantities with at most four decimals render exactly as before.
+- **A VAT breakdown in a category that carries no VAT** (`Z`, `E`, `AE`, `K`, `G`, `O`) passed with a
+  VAT amount of up to 0.02 and was emitted with it, which the CEN artefacts refuse. **Behaviour
+  change:** its VAT amount must now be exactly 0 (`BR-Z-09`, `BR-E-09`, `BR-AE-09`, `BR-IC-09`,
+  `BR-G-09`, `BR-O-09`).
+- **Category `O` lines no longer carry a VAT rate.** A line with VAT category `O` (not subject to VAT)
+  carried an item VAT rate (BT-152), `0.00`, as `cbc:Percent` in UBL and `ram:RateApplicablePercent`
+  in CII. `BR-O-05` forbids the element, so every such document failed the CEN validation artefacts.
+  The line rate is now omitted. The VAT breakdown (BT-119) is unchanged.
+
+#### New refusals
+
+- Several EN 16931 rules were not checked, so the invoice was generated and then refused by the CEN
+  artefacts. **Behaviour change:** each of these now raises `InvalidInvoice` before anything is
+  rendered:
+  - reverse charge (`AE`) without the seller VAT identifier, or without the buyer VAT identifier and
+    legal registration identifier (`BR-AE-02`);
+  - a VAT identifier on an invoice not subject to VAT (`BR-O-02`), and category `O` combined with any
+    other category (`BR-O-11`, `BR-O-12`), reported once;
+  - a negative item net price (`BR-27`): carry the sign on the quantity instead;
+  - a negative paid amount (BT-113). It was left out of the document but still deducted from the
+    amount due, so the document failed `BR-CO-16`;
+  - a VAT category code outside the ones EN 16931 accepts (`BR-CL-17`, `BR-CL-18`). Split payment
+    (`B`) is one of them and stays accepted.
+
+  The seller VAT identifier check for standard-rated VAT (`BR-S-02`) now looks at the lines, as the
+  rule does, not at the breakdowns, and is reported once.
+- **Control characters and invalid UTF-8.** Text holding a control character (other than tab, line
+  feed and carriage return) or bytes that are not valid UTF-8, in any field, produced a UBL or CII
+  document that was not well-formed XML. **Behaviour change:** such an invoice now raises
+  `InvalidInvoice` naming the field (`note`, `seller.name`, `lines[0].description`, ...). The text is
+  refused, not stripped, so nothing you sent is altered without notice.
+- **Blank optional values.** A blank value (`''`, or only spaces) was treated as present. It was
+  emitted as an empty element (`PEPPOL-EN16931-R008`), and an empty `endpointId` counted as an
+  electronic address in CII (`BR-63`, `BR-CL-25`). A blank value is now absent everywhere: nothing is
+  emitted, and `Party::hasElectronicAddress()` and `Party::hasVatId()` return `false`. **Behaviour
+  change:** a blank value no longer satisfies a rule that requires one. A Peppol invoice whose only
+  buyer reference is blank is refused (`PEPPOL-EN16931-R003`), and so is a breakdown whose only
+  exemption reason is blank (`BR-E-10`, ...).
+- **Non-finite numbers.** A number that is not finite (`NAN`, `INF`) in a price, an amount, a rate or
+  the paid amount passed `violations()` with no finding, then failed inside the generator with an
+  `EInvoicingException` that named no field. It is now a violation naming the field. The arithmetic
+  checks, which cannot be evaluated on it, are skipped, and every other check still runs. Only values
+  a document renders are checked: the `metadata` array is never inspected.
+- **Better rule references in messages.** The check of a standard-rated breakdown's rate cited
+  `BR-S-05`, a rule on invoice lines. It now names the business term, BT-119, and the missing
+  exemption reason names its rule (`BR-E-10`, `BR-AE-10`, ...). A breakdown that no line carries cites
+  `BR-x-08` when it declares a taxable amount, as the artefacts do, and `BG-23` when it declares none.
+  A breakdown at the wrong rate, or a missing VAT breakdown, is no longer reported twice. One defect
+  can still break more than one rule: a wrong line net amount is reported on the line (BT-131) and,
+  when the breakdown holds the correct sum, on the breakdown (`BR-S-08`).
+
+#### Rendering
+
+- **CII electronic address.** CII documents carried each party's contact email (BT-43, BT-58) as its
+  electronic address (BT-34, BT-49), in `ram:URIUniversalCommunication` with the scheme `EM`, and
+  never carried the `endpointId` and `endpointScheme` set on the `Party`. A receiver routing on the
+  electronic address got the contact's mailbox. The electronic address is now the endpoint with its
+  scheme, and the contact name, telephone and email go in `ram:DefinedTradeContact`, as UBL already
+  did. A party without an endpoint now has no electronic address in CII. If you relied on the email
+  being used as one, set `endpointId` to the address and `endpointScheme` to `EM`.
+- **CII dropped four values the model carries:** the party's subdivision (BT-39, BT-54), its trading
+  name (BT-28, BT-45), the payee's BIC (BT-86) and the buyer's item identifier (BT-156). They are now
+  emitted as `ram:CountrySubDivisionName`, `ram:TradingBusinessName`,
+  `ram:PayeeSpecifiedCreditorFinancialInstitution/ram:BICID` and `ram:BuyerAssignedID`, checked
+  against the D16B schema and the CEN artefacts.
+- **UBL credit note due date.** A UBL credit note dropped its due date (BT-9) without notice. UBL 2.1
+  has no `cbc:DueDate` on a `CreditNote`, and the Peppol BIS Billing 3.0 credit note syntax binds BT-9
+  to `cac:PaymentMeans/cbc:PaymentDueDate`, where it is now emitted. A credit note with a due date
+  also carries it in `cac:PaymentTerms/cbc:Note` (`Payment due by ...`, BT-20), as an invoice already
+  does. Together they raise no CEN or Peppol assertion. `cac:PaymentMeans` cannot exist without a
+  payment means code (BT-81), so a credit note with a due date and no `paymentMeansCode` still has no
+  BT-9 and keeps its due date in that note only. Set `paymentMeansCode` to carry BT-9 itself.
+- **UBL item identifiers.** An item carrying both identifiers emitted `cac:SellersItemIdentification`
+  before `cac:BuyersItemIdentification`, which the UBL 2.1 schema refuses. The buyer's identifier now
+  comes first.
+
+#### Networks and configuration
+
+- **Partner refusals (HTTP 400 or 422).** They surfaced as the same `NetworkException` as a timeout,
+  with the partner's answer flattened into the message, and `EInvoiceRejected` never fired. A
+  consumer retrying on `NetworkException` resent a refused invoice indefinitely, and a listener on
+  `EInvoiceRejected` never heard of the refusal. The HTTP drivers now throw `RequestRefused`, and
+  `send()` and `transmit()` fire `EInvoiceDispatched` and `EInvoiceRejected` with a `Rejected` result
+  before rethrowing it. Every other failure is unchanged.
+- **Unreadable submission responses.** A success status with a body that is not a JSON object (an HTML
+  page from a proxy, a bare string) was recorded as `Submitted` with no message id, so the invoice
+  could never be polled or told apart. The HTTP drivers now raise `UnreadableResponse`. The rules:
+  - an empty body is an acceptance without details and still returns `Submitted`;
+  - a read (`fetchStatus()`, `receive()`) answered with an empty body still reports `Unknown` or no
+    documents;
+  - any other body that is not JSON (not a JSON object, for a submission) raises `UnreadableResponse`.
+    Its message advises reconciling with the partner only after a submission.
+- **Listener exceptions no longer hide a refusal.** A listener of `EInvoiceDispatched` or
+  `EInvoiceRejected` that threw while a refusal was announced replaced the `RequestRefused`, so the
+  caller never learnt the partner had refused the invoice. The refusal is now always thrown, with the
+  listener's exception chained to it.
+- **Inbound documents without a message id.** They were returned with `messageId` set to `''`, so two
+  such documents shared an id and an application deduplicating on it kept one and silently dropped
+  the other. `PeppolDriver::receive()` and `FrPdpDriver::receive()` now raise `NetworkException`, like
+  for an undecodable body, which stops the batch. If your partner sends the id under another key,
+  `receive()` now fails where it used to return documents with an empty id. Write a driver that reads
+  that key.
+- **Invalid configuration was silently replaced.** An invalid `default_format` (`CII` in upper case, a
+  typo, an empty `EINVOICING_FORMAT`) was replaced by UBL. A routing entry or a `fallback` that was
+  not a string (an array, a number, a boolean) was dropped, so invoices for that country went to the
+  fallback network or failed as unsupported. Both now raise `EInvoicingException` naming the setting,
+  the first time the package is used. A `null` routing entry still means no route for that country.
 
 ## [2.4.0] - 2026-10-05
 
@@ -309,7 +548,8 @@ invoice itself. Every entry below under **Changed**, **Fixed** and **Removed** c
   and fallback, FakeDriver send/status/receive, events and a `Http::fake`-driven Peppol driver test.
 - CI tooling: Pint (PSR-12 + strict types), PHPStan/Larastan level max.
 
-[Unreleased]: https://github.com/vimatech-io/laravel-einvoicing/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/vimatech-io/laravel-einvoicing/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/vimatech-io/laravel-einvoicing/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/vimatech-io/laravel-einvoicing/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/vimatech-io/laravel-einvoicing/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/vimatech-io/laravel-einvoicing/compare/v2.1.0...v2.2.0

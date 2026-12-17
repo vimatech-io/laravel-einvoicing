@@ -181,3 +181,10 @@ it('does not advertise Factur-X, which the package cannot generate', function ()
     expect(frPdpDriver(new HttpFactory)->capabilities()->supports(Format::FacturX))->toBeFalse()
         ->and(frPdpDriver(new HttpFactory)->capabilities()->formats)->toBe([Format::Ubl, Format::Cii]);
 });
+
+it('refuses an inbound invoice that carries no message id', function () {
+    $http = new HttpFactory;
+    frPdpInbox($http, [['content' => base64_encode(FACTUR_X_PDF), 'format' => 'facturx']]);
+
+    expect(fn () => frPdpDriver($http)->receive())->toThrow(NetworkException::class, 'no message id');
+});

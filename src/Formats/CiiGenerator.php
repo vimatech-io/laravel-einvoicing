@@ -15,6 +15,8 @@ use Vimatech\EInvoicing\Enums\Format;
 use Vimatech\EInvoicing\Formats\Support\Decimal;
 use Vimatech\EInvoicing\Formats\Support\DomBuilder;
 use Vimatech\EInvoicing\Formats\Support\InvoiceValidator;
+use Vimatech\EInvoicing\Formats\Support\Text;
+use Vimatech\EInvoicing\Formats\Support\VatCategory;
 
 /**
  * Native generator for UN/CEFACT Cross Industry Invoice (CII), EN 16931
@@ -85,7 +87,7 @@ final class CiiGenerator implements FormatGenerator
         $issue = $b->child($document, 'ram:IssueDateTime');
         $b->child($issue, 'udt:DateTimeString', $invoice->issueDate->format('Ymd'), ['format' => '102']);
 
-        if ($invoice->note !== null && $invoice->note !== '') {
+        if (Text::filled($invoice->note)) {
             $note = $b->child($document, 'ram:IncludedNote');
             $b->child($note, 'ram:Content', $invoice->note);
         }
@@ -113,17 +115,18 @@ final class CiiGenerator implements FormatGenerator
         $b->child($lineDoc, 'ram:LineID', $line->id);
 
         $product = $b->child($item, 'ram:SpecifiedTradeProduct');
-        if ($line->sellerItemId !== null) {
-            $b->child($product, 'ram:SellerAssignedID', $line->sellerItemId);
-        }
+        $b->optionalChild($product, 'ram:SellerAssignedID', $line->sellerItemId);
+        $b->optionalChild($product, 'ram:BuyerAssignedID', $line->buyerItemId);
         $b->child($product, 'ram:Name', $line->name);
-        if ($line->description !== null) {
-            $b->child($product, 'ram:Description', $line->description);
-        }
+        $b->optionalChild($product, 'ram:Description', $line->description);
 
         $agreement = $b->child($item, 'ram:SpecifiedLineTradeAgreement');
         $price = $b->child($agreement, 'ram:NetPriceProductTradePrice');
         $b->child($price, 'ram:ChargeAmount', Decimal::unitPrice($line->netPrice, "{$label} (BT-146)"));
+
+        if ($line->baseQuantity !== null) {
+            $b->child($price, 'ram:BasisQuantity', Decimal::quantity($line->baseQuantity), ['unitCode' => $line->unitCode]);
+        }
 
         $delivery = $b->child($item, 'ram:SpecifiedLineTradeDelivery');
         $b->child($delivery, 'ram:BilledQuantity', Decimal::quantity($line->quantity), ['unitCode' => $line->unitCode]);
@@ -132,7 +135,9 @@ final class CiiGenerator implements FormatGenerator
         $tax = $b->child($settlement, 'ram:ApplicableTradeTax');
         $b->child($tax, 'ram:TypeCode', self::VAT_TYPE);
         $b->child($tax, 'ram:CategoryCode', $line->taxCategory);
-        $b->child($tax, 'ram:RateApplicablePercent', Decimal::percent($line->taxPercent, "{$label} (BT-152)"));
+        if (VatCategory::lineCarriesRate($line->taxCategory)) {
+            $b->child($tax, 'ram:RateApplicablePercent', Decimal::percent($line->taxPercent, "{$label} (BT-152)"));
+        }
 
         $summation = $b->child($settlement, 'ram:SpecifiedTradeSettlementLineMonetarySummation');
         $b->child($summation, 'ram:LineTotalAmount', Decimal::amount($line->lineExtensionAmount, "{$label} (BT-131)"));
@@ -142,14 +147,12 @@ final class CiiGenerator implements FormatGenerator
     {
         $agreement = $b->child($transaction, 'ram:ApplicableHeaderTradeAgreement');
 
-        if ($invoice->buyerReference !== null) {
-            $b->child($agreement, 'ram:BuyerReference', $invoice->buyerReference);
-        }
+        $b->optionalChild($agreement, 'ram:BuyerReference', $invoice->buyerReference);
 
         $this->appendTradeParty($b, $agreement, 'ram:SellerTradeParty', $invoice->seller);
         $this->appendTradeParty($b, $agreement, 'ram:BuyerTradeParty', $invoice->buyer);
 
-        if ($invoice->orderReference !== null) {
+        if (Text::filled($invoice->orderReference)) {
             $order = $b->child($agreement, 'ram:BuyerOrderReferencedDocument');
             $b->child($order, 'ram:IssuerAssignedID', $invoice->orderReference);
         }
@@ -160,32 +163,28 @@ final class CiiGenerator implements FormatGenerator
         $partyEl = $b->child($agreement, $wrapper);
         $b->child($partyEl, 'ram:Name', $party->name);
 
-        if ($party->legalRegistrationId !== null) {
+        if (Text::filled($party->legalRegistrationId) || Text::filled($party->tradingName)) {
             $legal = $b->child($partyEl, 'ram:SpecifiedLegalOrganization');
-            $attrs = $party->legalRegistrationScheme !== null
+            $attributes = Text::filled($party->legalRegistrationScheme)
                 ? ['schemeID' => $party->legalRegistrationScheme]
                 : [];
-            $b->child($legal, 'ram:ID', $party->legalRegistrationId, $attrs);
+            $b->optionalChild($legal, 'ram:ID', $party->legalRegistrationId, $attributes);
+            $b->optionalChild($legal, 'ram:TradingBusinessName', $party->tradingName);
         }
+
+        $this->appendTradeContact($b, $partyEl, $party);
 
         $address = $b->child($partyEl, 'ram:PostalTradeAddress');
-        if ($party->postalZone !== null) {
-            $b->child($address, 'ram:PostcodeCode', $party->postalZone);
-        }
-        if ($party->street !== null) {
-            $b->child($address, 'ram:LineOne', $party->street);
-        }
-        if ($party->additionalStreet !== null) {
-            $b->child($address, 'ram:LineTwo', $party->additionalStreet);
-        }
-        if ($party->city !== null) {
-            $b->child($address, 'ram:CityName', $party->city);
-        }
+        $b->optionalChild($address, 'ram:PostcodeCode', $party->postalZone);
+        $b->optionalChild($address, 'ram:LineOne', $party->street);
+        $b->optionalChild($address, 'ram:LineTwo', $party->additionalStreet);
+        $b->optionalChild($address, 'ram:CityName', $party->city);
         $b->child($address, 'ram:CountryID', $party->countryCode);
+        $b->optionalChild($address, 'ram:CountrySubDivisionName', $party->countrySubdivision);
 
-        if ($party->contactEmail !== null) {
+        if ($party->hasElectronicAddress()) {
             $communication = $b->child($partyEl, 'ram:URIUniversalCommunication');
-            $b->child($communication, 'ram:URIID', $party->contactEmail, ['schemeID' => 'EM']);
+            $b->child($communication, 'ram:URIID', $party->endpointId, ['schemeID' => $party->endpointScheme]);
         }
 
         if ($party->hasVatId()) {
@@ -194,23 +193,46 @@ final class CiiGenerator implements FormatGenerator
         }
     }
 
+    private function appendTradeContact(DomBuilder $b, DOMElement $partyEl, Party $party): void
+    {
+        if (! Text::filled($party->contactName) && ! Text::filled($party->contactPhone) && ! Text::filled($party->contactEmail)) {
+            return;
+        }
+
+        $contact = $b->child($partyEl, 'ram:DefinedTradeContact');
+        $b->optionalChild($contact, 'ram:PersonName', $party->contactName);
+
+        if (Text::filled($party->contactPhone)) {
+            $phone = $b->child($contact, 'ram:TelephoneUniversalCommunication');
+            $b->child($phone, 'ram:CompleteNumber', $party->contactPhone);
+        }
+
+        if (Text::filled($party->contactEmail)) {
+            $email = $b->child($contact, 'ram:EmailURIUniversalCommunication');
+            $b->child($email, 'ram:URIID', $party->contactEmail);
+        }
+    }
+
     private function appendHeaderSettlement(DomBuilder $b, DOMElement $transaction, CanonicalInvoice $invoice): void
     {
         $settlement = $b->child($transaction, 'ram:ApplicableHeaderTradeSettlement');
 
-        if ($invoice->paymentReference !== null) {
-            $b->child($settlement, 'ram:PaymentReference', $invoice->paymentReference);
-        }
+        $b->optionalChild($settlement, 'ram:PaymentReference', $invoice->paymentReference);
 
         $b->child($settlement, 'ram:InvoiceCurrencyCode', $invoice->currency);
 
-        if ($invoice->paymentMeansCode !== null) {
+        if (Text::filled($invoice->paymentMeansCode)) {
             $means = $b->child($settlement, 'ram:SpecifiedTradeSettlementPaymentMeans');
             $b->child($means, 'ram:TypeCode', $invoice->paymentMeansCode);
 
-            if ($invoice->payeeIban !== null) {
+            if (Text::filled($invoice->payeeIban)) {
                 $account = $b->child($means, 'ram:PayeePartyCreditorFinancialAccount');
                 $b->child($account, 'ram:IBANID', $invoice->payeeIban);
+
+                if (Text::filled($invoice->payeeBic)) {
+                    $institution = $b->child($means, 'ram:PayeeSpecifiedCreditorFinancialInstitution');
+                    $b->child($institution, 'ram:BICID', $invoice->payeeBic);
+                }
             }
         }
 
@@ -254,16 +276,12 @@ final class CiiGenerator implements FormatGenerator
         $b->child($tax, 'ram:CalculatedAmount', Decimal::amount($breakdown->taxAmount, "{$label} (BT-117)"));
         $b->child($tax, 'ram:TypeCode', self::VAT_TYPE);
 
-        if ($breakdown->exemptionReason !== null) {
-            $b->child($tax, 'ram:ExemptionReason', $breakdown->exemptionReason);
-        }
+        $b->optionalChild($tax, 'ram:ExemptionReason', $breakdown->exemptionReason);
 
         $b->child($tax, 'ram:BasisAmount', Decimal::amount($breakdown->taxableAmount, "{$label} (BT-116)"));
         $b->child($tax, 'ram:CategoryCode', $breakdown->category);
 
-        if ($breakdown->exemptionReasonCode !== null) {
-            $b->child($tax, 'ram:ExemptionReasonCode', $breakdown->exemptionReasonCode);
-        }
+        $b->optionalChild($tax, 'ram:ExemptionReasonCode', $breakdown->exemptionReasonCode);
 
         $b->child($tax, 'ram:RateApplicablePercent', Decimal::percent($breakdown->percent, "{$label} (BT-119)"));
     }

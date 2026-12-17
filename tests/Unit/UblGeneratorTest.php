@@ -178,3 +178,68 @@ it('omits BillingReference when no preceding invoice is referenced', function ()
 
     expect($xml)->not->toContain('BillingReference');
 });
+
+it('omits the line VAT rate of an item not subject to VAT (BR-O-05)', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(InvoiceFactory::outOfScopeInvoice())->contents);
+    $xpath = new DOMXPath($dom);
+    ublNamespaces($xpath);
+
+    expect($xpath->evaluate('count(//cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:Percent)'))->toBe(0.0)
+        ->and($xpath->evaluate('string(//cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID)'))->toBe('O');
+});
+
+function creditNoteDue(?string $paymentMeansCode): CanonicalInvoice
+{
+    return new CanonicalInvoice(...array_merge(get_object_vars(InvoiceFactory::creditNote()), [
+        'dueDate' => new DateTimeImmutable('2024-02-15'),
+        'paymentMeansCode' => $paymentMeansCode,
+    ]));
+}
+
+it('carries the due date of a credit note in its payment means (BT-9)', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(creditNoteDue('30'))->contents);
+    $xpath = new DOMXPath($dom);
+    ublNamespaces($xpath);
+
+    expect($xpath->evaluate('string(/cn:CreditNote/cac:PaymentMeans/cbc:PaymentDueDate)'))->toBe('2024-02-15')
+        ->and($xpath->evaluate('count(/cn:CreditNote/cac:PaymentMeans/cbc:PaymentDueDate/preceding-sibling::cbc:PaymentMeansCode)'))->toBe(1.0)
+        ->and($xpath->evaluate('count(/cn:CreditNote/cbc:DueDate)'))->toBe(0.0);
+});
+
+it('keeps the due date of a credit note without payment means in its payment terms', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(creditNoteDue(null))->contents);
+    $xpath = new DOMXPath($dom);
+    ublNamespaces($xpath);
+
+    expect($xpath->evaluate('string(/cn:CreditNote/cac:PaymentTerms/cbc:Note)'))->toContain('2024-02-15');
+});
+
+it('states the due date of a credit note with payment means both as BT-9 and in its payment terms', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(creditNoteDue('30'))->contents);
+    $xpath = new DOMXPath($dom);
+    ublNamespaces($xpath);
+
+    expect($xpath->evaluate('string(/cn:CreditNote/cac:PaymentMeans/cbc:PaymentDueDate)'))->toBe('2024-02-15')
+        ->and($xpath->evaluate('string(/cn:CreditNote/cac:PaymentTerms/cbc:Note)'))->toBe('Payment due by 2024-02-15');
+});
+
+it('emits no empty element for a blank optional value (PEPPOL-EN16931-R008)', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(InvoiceFactory::blankOptionalTextInvoice())->contents);
+
+    expect((new DOMXPath($dom))->evaluate("count(//*[not(*) and normalize-space(.) = ''])"))->toBe(0.0);
+});
+
+it('sequences the buyer item identifier before the seller item identifier (UBL 2.1 ItemType)', function () {
+    $dom = new DOMDocument;
+    $dom->loadXML((new UblGenerator)->generate(InvoiceFactory::describedInvoice())->contents);
+    $xpath = new DOMXPath($dom);
+    ublNamespaces($xpath);
+
+    expect($xpath->evaluate('string(//cac:InvoiceLine[1]/cac:Item/cac:BuyersItemIdentification/following-sibling::cac:SellersItemIdentification/cbc:ID)'))->toBe('SKU-LAPTOP')
+        ->and($xpath->evaluate('string(//cac:InvoiceLine[1]/cac:Item/cac:BuyersItemIdentification/cbc:ID)'))->toBe('BUYER-7');
+});
